@@ -2881,7 +2881,15 @@ namespace TSAVEvent
 			Wall->PanelHeightCm = Options.bAdvanced ? WallSpec.HeightMm*.1f : ScreenW / 16;
 			Wall->PanelResolutionX = Options.bAdvanced ? WallSpec.PixelsX : 80;
 			Wall->PanelResolutionY = Options.bAdvanced ? WallSpec.PixelsY : 80;
-			Wall->CanvasResolution = FIntPoint(Wall->Columns*Wall->PanelResolutionX, Wall->Rows*Wall->PanelResolutionY);
+			const auto Map=(S<0?WallSpec.LeftMap:WallSpec.RightMap).Draft(Wall->Columns,Wall->Rows,
+				Wall->PanelResolutionX,Wall->PanelResolutionY);
+			Wall->bUseCanvasMapping=Map.bUseCanvasMapping;
+			Wall->CanvasResolution=Map.CanvasResolution;
+			if (!Options.bAdvanced && (S<0?WallSpec.LeftMap:WallSpec.RightMap).Grid==FIntPoint::ZeroValue)
+				Wall->CanvasResolution=Map.Resolution();
+			Wall->CanvasPosition=Map.CanvasPosition;
+			Wall->CabinetPixelOffsets=Map.CabinetPixelOffsets;
+			Wall->CabinetDataLinks=Map.CabinetDataLinks;
 			Wall->bUsePanelDefinition = false;
 			Wall->bShowPanelSeams = Options.bAdvanced && WallSpec.bShowSeams;
 			Wall->bBlackFlownTruss=WallSpec.bBlackFlownTruss;

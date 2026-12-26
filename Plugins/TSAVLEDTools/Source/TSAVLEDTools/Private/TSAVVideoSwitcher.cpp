@@ -15,8 +15,6 @@
 #include "ImageUtils.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
-#include "IMediaIOCoreDeviceProvider.h"
-#include "IMediaIOCoreModule.h"
 #include "MediaSource.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -35,8 +33,6 @@
 
 namespace TSAVVideoSwitcher::Private
 {
-	const FName NDIProviderName(TEXT("NDI"));
-
 	// A camera-free first look for the stage. The center stays dark for IMAG
 	// exposures and presenters. Generate once and share it across undo/redo.
 	static UTexture2D* StageGraphic()
@@ -407,7 +403,8 @@ int32 ATSAVVideoSwitcher::DiscoverSources()
 		UMediaSource* Source = Cast<UMediaSource>(Asset.GetAsset());
 		// Unbound media proxies are registered assets with no playable endpoint.
 		// Skip them until a profile supplies a real input.
-		if (!Source || !Source->Validate() || Inputs.ContainsByPredicate([Source](const FTSAVVideoInput& Input) { return Input.MediaSource == Source; }))
+		if (!Source || !Source->Validate() || Source->GetUrl().StartsWith(TEXT("ndi://")) ||
+			Source->GetUrl().StartsWith(TEXT("spout://")) || Inputs.ContainsByPredicate([Source](const FTSAVVideoInput& Input) { return Input.MediaSource == Source; }))
 		{
 			continue;
 		}
@@ -418,44 +415,6 @@ int32 ATSAVVideoSwitcher::DiscoverSources()
 		Input.MediaSource = Source;
 		++Added;
 		bInputsChanged = true;
-	}
-
-	// NDIMedia exposes current network senders through MediaIOCore. Their full
-	// NDI names are durable endpoints, so storing ndi://<name> lets saved .tsav
-	// projects reconnect automatically when a sender returns.
-	FModuleManager::LoadModulePtr<IModuleInterface>(TEXT("NDIMedia"));
-	// Unattended samples and tutorial captures must not contain LAN sender names.
-	if (!FApp::IsUnattended() && IMediaIOCoreModule::IsAvailable())
-	{
-		if (IMediaIOCoreDeviceProvider* NDIProvider = IMediaIOCoreModule::Get().GetDeviceProvider(TSAVVideoSwitcher::Private::NDIProviderName))
-		{
-			TArray<FMediaIODevice> NDIDevices = NDIProvider->GetDevices();
-			NDIDevices.Sort([](const FMediaIODevice& Left, const FMediaIODevice& Right)
-			{
-				return Left.DeviceName.LexicalLess(Right.DeviceName);
-			});
-			for (const FMediaIODevice& Device : NDIDevices)
-			{
-				const FString SourceName = Device.DeviceName.ToString().TrimStartAndEnd();
-				const FString SourceUrl = TSAVVideoSwitcher::Private::NormalizeStreamUrl(SourceName);
-				if (SourceName.IsEmpty() || Inputs.ContainsByPredicate([&SourceUrl](const FTSAVVideoInput& Input)
-				{
-					return Input.Kind == ETSAVVideoInputKind::StreamUrl && Input.StreamUrl.Equals(SourceUrl, ESearchCase::IgnoreCase);
-				}))
-				{
-					continue;
-				}
-
-				FTSAVVideoInput& Input = Inputs.AddDefaulted_GetRef();
-				Input.InputId = FGuid::NewGuid();
-				Input.Label = FText::Format(NSLOCTEXT("TSAVVideo", "VisibleNDIInput", "NDI  |  {0}"), FText::FromString(SourceName));
-				Input.Kind = ETSAVVideoInputKind::StreamUrl;
-				Input.StreamUrl = SourceUrl;
-				ResolveMediaSource(Input);
-				++Added;
-				bInputsChanged = true;
-			}
-		}
 	}
 
 	NormalizeBusSelections();
@@ -476,6 +435,8 @@ FGuid ATSAVVideoSwitcher::AddStreamInput(const FText& Label, const FString& Stre
 	{
 		return FGuid();
 	}
+	if (ResolvedUrl.StartsWith(TEXT("ndi://")) || ResolvedUrl.StartsWith(TEXT("spout://")))
+		return AddExternalInput(ResolvedUrl,Label);
 	FTSAVVideoInput& Input = Inputs.AddDefaulted_GetRef();
 	Input.InputId = FGuid::NewGuid();
 	Input.Label = Label.IsEmpty() ? FText::FromString(ResolvedUrl) : Label;
@@ -704,6 +665,8 @@ UTexture* ATSAVVideoSwitcher::GetOutputTexture(const FName BusName)
 {
 	FTSAVVideoInput* Input = FindInput(GetBusInputId(BusName));
 	if(Input && Input->Kind==ETSAVVideoInputKind::StillImage)return ResolveStill(*Input);
+	if (Input && Input->Kind==ETSAVVideoInputKind::StreamUrl && Input->StreamUrl.StartsWith(TEXT("spout://")))
+		return GetSpoutTexture(Input->InputId);
 	if (!Input || Input->Kind != ETSAVVideoInputKind::CameraFeed)
 	{
 		return nullptr;
@@ -718,12 +681,15 @@ void ATSAVVideoSwitcher::UpdateRealtimeProviders(bool bReleaseAll)
 	// A single camera can be live on several buses. Take the union before
 	// releasing any feed so a cut between two active shots never drops a frame.
 	TArray<TWeakObjectPtr<AActor>> Next;
+	TSet<FGuid> Spout;
 	if (!bReleaseAll)
 	{
 		for (const auto& Bus : Buses)
 		{
 			auto* Input = FindInput(Bus.SelectedInputId);
-			if (!Input || Input->Kind != ETSAVVideoInputKind::CameraFeed) continue;
+			if (!Input) continue;
+			const bool bSpout=Input->Kind==ETSAVVideoInputKind::StreamUrl && Input->StreamUrl.StartsWith(TEXT("spout://"));
+			if (!bSpout && Input->Kind != ETSAVVideoInputKind::CameraFeed) continue;
 			// Keep a saved monitor route for undo, but stop rendering the feed
 			// when the last display leaves it for a shared bus or is deleted.
 			if (IsConfidenceBus(Bus.Name))
@@ -739,7 +705,8 @@ void ATSAVVideoSwitcher::UpdateRealtimeProviders(bool bReleaseAll)
 				}
 				if (!bWatching) continue;
 			}
-			if (AActor* Source = ResolveProvider(*Input)) Next.AddUnique(Source);
+			if (bSpout) Spout.Add(Input->InputId);
+			else if (AActor* Source = ResolveProvider(*Input)) Next.AddUnique(Source);
 		}
 	}
 	for (const auto& Source : RealtimeProviders)
@@ -749,6 +716,7 @@ void ATSAVVideoSwitcher::UpdateRealtimeProviders(bool bReleaseAll)
 		if (!RealtimeProviders.Contains(Source))
 			if (auto* Provider = Cast<ITSAVVideoSourceProvider>(Source.Get())) Provider->SetTSAVRealtimeCapture(this,true);
 	RealtimeProviders = MoveTemp(Next);
+	UpdateSpoutReceivers(Spout);
 }
 
 void ATSAVVideoSwitcher::BroadcastBusChanged(const FName BusName)
@@ -787,11 +755,16 @@ void ATSAVVideoSwitcher::NormalizeBusSelections()
 	}
 	FTSAVVideoBus* Program = FindBus(TEXT("Program"));
 	FTSAVVideoBus* Preview = FindBus(TEXT("Preview"));
-	// Speaker notes must never become a fallback Program or Preview shot,
-	// including on save/reopen and when the last camera is removed.
-	const auto* First = Inputs.FindByPredicate([](const auto& I){return !I.NotesOwnerId.IsValid();});
+	// Never take external media or speaker notes live just because another
+	// source disappeared or a show was reopened with an intentionally empty bus.
+	auto CanDefault=[](const FTSAVVideoInput& I)
+	{
+		return !I.NotesOwnerId.IsValid() && !(I.Kind==ETSAVVideoInputKind::StreamUrl &&
+			(I.StreamUrl.StartsWith(TEXT("ndi://")) || I.StreamUrl.StartsWith(TEXT("spout://"))));
+	};
+	const auto* First = Inputs.FindByPredicate(CanDefault);
 	if (!First) return;
-	const auto* Second = Inputs.FindByPredicate([First](const auto& I){return &I!=First && !I.NotesOwnerId.IsValid();});
+	const auto* Second = Inputs.FindByPredicate([First,CanDefault](const auto& I){return &I!=First && CanDefault(I);});
 	if (Program && !Program->SelectedInputId.IsValid())
 		Program->SelectedInputId = Second && Preview && Preview->SelectedInputId==First->InputId ? Second->InputId : First->InputId;
 	if (Preview && !Preview->SelectedInputId.IsValid() && Second)
@@ -887,7 +860,7 @@ UMediaSource* ATSAVVideoSwitcher::ResolveMediaSource(FTSAVVideoInput& Input)
 	{
 		return Input.MediaSource;
 	}
-	if (Input.Kind != ETSAVVideoInputKind::StreamUrl || Input.StreamUrl.IsEmpty())
+	if (Input.Kind != ETSAVVideoInputKind::StreamUrl || Input.StreamUrl.IsEmpty() || Input.StreamUrl.StartsWith(TEXT("spout://")))
 	{
 		return nullptr;
 	}
@@ -954,6 +927,7 @@ bool ATSAVVideoSwitcher::RestoreTSAVState(const FString& State)
 	bAutoDiscoverSources = Root->GetBoolField(TEXT("autoDiscover"));
 	Inputs.Reset();
 	RuntimeStreamSources.Reset();
+	SpoutReceivers.Reset();
 	const TArray<TSharedPtr<FJsonValue>>* InputValues = nullptr;
 	if (Root->TryGetArrayField(TEXT("inputs"), InputValues) && InputValues)
 	{

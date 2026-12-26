@@ -69,6 +69,39 @@ test('Check the native port map in the physical panel order, including skipped c
   assert.throws(()=>LED.verify(ctx,d,req,reply),/Power/);
 });
 
+test('Custom data chains can skip outputs and processors without moving the physical grid',()=>{
+  const {ctx,d,req,reply,info}=fixture();
+  const before=structuredClone(d.panelGrid);
+  info.order=[4,1,3,0,2];
+  info.units=2;
+  info.loads=[
+    {unit:2,port:2,first:'R2 C1',last:'R2 C3',pixels:600000},
+    {unit:4,port:2,first:'R1 C1',last:'R1 C3',pixels:400000}
+  ];
+  assert.equal(LED.verify(ctx,d,req,reply),info);
+  assert.deepEqual(d.panelGrid,before);
+  const invalid=(change,pattern)=>{
+    const copy=structuredClone(reply);
+    change(copy.runs[0].wallPlan);
+    assert.throws(()=>LED.verify(ctx,d,req,copy),pattern);
+  };
+  for(const order of [null,'41302',[],[4,1,3,0],[4,1,3,0,2,5],
+                      [4,3,3,0,2],[4,5,3,0,2],[4,-1,3,0,2],[4,1.1,3,0,2],[4,'1',3,0,2]])
+    invalid(x=>x.order=order,/order/);
+  invalid(x=>x.units=4,/cover/);
+  invalid(x=>x.loads[1].unit=2,/load/);
+  invalid(x=>x.loads[0].first='R1 C1',/order/);
+  invalid(x=>x.loads[0].last='R2 C2',/order/);
+  invalid(x=>x.loads[0].pixels=800000,/load/);
+  invalid(x=>x.loads[0].pixels='600000',/load/);
+  invalid(x=>x.loads[0]=null,/load/);
+  ctx.nova.processors[0].total=500000;
+  assert.throws(()=>LED.verify(ctx,d,req,reply),/load/);
+  ctx.nova.processors[0].total=1000000;
+  d.panelGrid[1]=d.panelGrid[2];
+  assert.throws(()=>LED.verify(ctx,d,req,reply),/duplicate/);
+});
+
 function routed(){
   const {ctx,d,info}=fixture();
   ctx.scene.devices=[d];
@@ -92,6 +125,7 @@ function routed(){
 }
 test('TRUE1 cabinet feeders follow downstream panel overrides and stop independently at each circuit',()=>{
   const {ctx,runs}=routed();
+  runs[0].wallPlan.order=[4,1,3,0,2]; // Data can have its own patch without reassigning the power jumpers.
   const x=Power.analysis(ctx);
   assert.deepEqual(x.chains.map(c=>c.amps),[3.5,2.5,2,1,1]);
   assert.deepEqual(x.chains.map(c=>c.known),[2,1,2,1,1]);

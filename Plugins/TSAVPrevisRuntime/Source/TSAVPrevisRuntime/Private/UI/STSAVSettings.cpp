@@ -182,6 +182,7 @@ private:
 	void Row(const FString& Title,TSharedRef<SWidget> Field,float Width=365);
 	void Switch(const FString& Label,bool& Value,const FString& Off=TEXT("Off"),const FString& On=TEXT("On"));
 	void Slider(const FString& Name,float& Value,float Min=.25f,float Max=3.f,float Step=.05f,const FString& Unit=TEXT("x"));
+	void CameraRate(const FString& Name,float& Value);
 	void Link(const FString& Name,const FString& Caption,ETSAVMenuAction Next);
 	void Port(bool bInput);
 	void DrawProject();
@@ -280,6 +281,22 @@ void STSAVSettings::Row(const FString& Title,TSharedRef<SWidget> Field,float Wid
 void STSAVSettings::Switch(const FString& Name,bool& Value,const FString& Off,const FString& On)
 {
 	Row(Name,TSAVSettings::Segments({Off,On},[&Value]{return Value?1:0;},[&Value](int32 V){Value=V==1;}));
+}
+
+void STSAVSettings::CameraRate(const FString& Name,float& Value)
+{
+	using namespace TSAVSettings;
+	Row(Name,SNew(SHorizontalBox)
+		+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+		[SNew(SSlider).MinValue(0.f).MaxValue(1.f).StepSize(.001f)
+			.SliderHandleColor(Mint).SliderBarColor(Muted)
+			.Value_Lambda([&Value]{return FTSAVCameraPreferences::SliderValue(Value);})
+			.OnValueChanged_Lambda([&Value](float V){Value=FTSAVCameraPreferences::SliderRate(V);})]
+		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[SNew(SBox).WidthOverride(87).HeightOverride(32).VAlign(VAlign_Center)
+			[SNew(STextBlock).Justification(ETextJustify::Right).ColorAndOpacity(Label)
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold",11))
+				.Text_Lambda([&Value]{return Txt(FTSAVCameraPreferences::Percent(Value));})]] ,381);
 }
 
 void STSAVSettings::Slider(const FString& Name,float& Value,float Min,float Max,float Step,const FString& Unit)
@@ -391,7 +408,8 @@ void STSAVSettings::DrawShow()
 	}
 	Note(TEXT("Apply settings and open a desk. Output arming stays in each desk."));
 	Link(TEXT("Playback, MIDI and timecode"),TEXT("Timeline"),A::OpenTimeline);
-	Link(TEXT("Camera moves, video buses and NDI"),TEXT("Video switcher"),A::SelectSwitcher);
+	Link(TEXT("Video buses and sources"),TEXT("Video switcher"),A::SelectSwitcher);
+	Link(TEXT("Operate a camera and record moves"),TEXT("Camera control"),A::CameraControl);
 	Link(TEXT("Fixture addresses and modes"),TEXT("Light patch"),A::OpenLightPatch);
 	Link(TEXT("Network adapter and destinations"),TEXT("Art-Net output"),A::ArtNetOutput);
 }
@@ -431,8 +449,8 @@ void STSAVSettings::Open(Page Next)
 		Row(TEXT("Move camera / move character"),Text(Blocking.Hint(ETSAVBlockingKey::Character),12,Mint,true));
 		break;
 	case Page::Camera:
-		Heading(TEXT("VIDEO SWITCHER    /    CONTROLLER"));
-		Note(TEXT("Use Control camera in the switcher to operate one camera. The right stick pans and tilts. These settings are separate from Blocking."));
+		Heading(TEXT("CAMERA CONTROL    /    CONTROLLER"));
+		Note(TEXT("Open Video > Camera control and choose Control camera. The right stick pans and tilts. These settings are separate from Blocking."));
 		Row(TEXT("XInput controller"),Segments({TEXT("Auto"),TEXT("1"),TEXT("2"),TEXT("3"),TEXT("4")},
 			[this]{return Camera.Slot+1;},[this](int32 I){Camera.Slot=I-1;}),381);
 		Slider(TEXT("Stick dead zone"),Camera.Dead,.1f,.45f,.01f,TEXT(""));
@@ -440,12 +458,13 @@ void STSAVSettings::Open(Page Next)
 		Switch(TEXT("Left stick vertical / horizontal"),Camera.bSwapLeft,TEXT("Zoom / iris"),TEXT("Iris / zoom"));
 		Switch(TEXT("Focus triggers   LT / RT"),Camera.bReverseFocus,TEXT("Near / far"),TEXT("Far / near"));
 		Switch(TEXT("Invert tilt"),Camera.bInvertTilt);
-		Heading(TEXT("CONTROL SPEEDS"));
-		Slider(TEXT("Pan"),Camera.Pan);
-		Slider(TEXT("Tilt"),Camera.Tilt);
-		Slider(TEXT("Zoom"),Camera.Zoom);
-		Slider(TEXT("Iris"),Camera.Iris);
-		Slider(TEXT("Focus"),Camera.Focus);
+		Heading(TEXT("SENSITIVITY"));
+		Note(TEXT("Logarithmic sliders give you fine control down to 0.01%. LB slows the last control you moved and RB speeds it up. Four taps halve or double its speed."));
+		CameraRate(TEXT("Pan"),Camera.Pan);
+		CameraRate(TEXT("Tilt"),Camera.Tilt);
+		CameraRate(TEXT("Zoom"),Camera.Zoom);
+		CameraRate(TEXT("Iris"),Camera.Iris);
+		CameraRate(TEXT("Manual focus"),Camera.Focus);
 		break;
 	case Page::Bindings:
 		Body->AddSlot().AutoHeight().Padding(0,3,10,10)
@@ -590,7 +609,7 @@ bool UTSAVMainWidget::ReviewSettings(int32 Step)
 	if(IsModalOpen())return false;
 	ShowSettings();
 	Panel=SettingsOverlay;
-	if(!Panel || Panel->Event.Name!=Original || Panel->Camera.Focus!=1.f || Panel->Viewer.Key(K::Frame)!=EKeys::F)return false;
+	if(!Panel || Panel->Event.Name!=Original || Panel->Camera.Focus!=FTSAVCameraPreferences().Focus || Panel->Viewer.Key(K::Frame)!=EKeys::F)return false;
 	Panel->Event.Name.Reset();
 	if(Panel->Apply() || Panel->Error.IsEmpty())return false;
 	Panel->ResetPage();

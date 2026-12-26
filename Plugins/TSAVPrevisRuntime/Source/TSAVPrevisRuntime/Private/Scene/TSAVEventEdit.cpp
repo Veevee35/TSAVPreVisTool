@@ -159,6 +159,41 @@ bool FTSAVEventEdit::Read(UWorld* World)
 	return true;
 }
 
+void FTSAVSideMap::Read(const FTSAVBackdropSpec& Spec)
+{
+	bMapped=Spec.bUseCanvasMapping;
+	Grid=FIntPoint(Spec.Columns,Spec.Rows);
+	Canvas=Spec.CanvasResolution;
+	Position=Spec.CanvasPosition;
+	Pixels=Spec.CabinetPixelOffsets;
+	Links=Spec.CabinetDataLinks;
+}
+
+FTSAVBackdropSpec FTSAVSideMap::Draft(int32 Columns,int32 Rows,int32 Width,int32 Height) const
+{
+	FTSAVBackdropSpec Spec;
+	Spec.bAudienceOrder=false;
+	Spec.PanelResolutionX=Width;
+	Spec.PanelResolutionY=Height;
+	Spec.bUseCanvasMapping=bMapped;
+	Spec.CanvasResolution=Canvas;
+	Spec.CanvasPosition=bMapped?Position:FIntPoint::ZeroValue;
+	Spec.Columns=Columns;
+	Spec.Rows=Rows;
+	if (Grid.X>0 && Grid.X<=64 && Grid.Y>0 && Grid.Y<=64)
+	{
+		Spec.Columns=Grid.X;
+		Spec.Rows=Grid.Y;
+		if (Pixels.Num()==Grid.X*Grid.Y && bMapped) Spec.CabinetPixelOffsets=Pixels;
+		if (Links.Num()==Grid.X*Grid.Y) Spec.CabinetDataLinks=Links;
+		Spec.Resize(Columns,Rows);
+	}
+	if (!bMapped) Spec.CanvasResolution=Spec.Resolution();
+	else if (Spec.CabinetPixelOffsets.IsEmpty() && Position==FIntPoint::ZeroValue && Grid==FIntPoint::ZeroValue)
+		Spec.CanvasResolution=FIntPoint(FMath::Max(Canvas.X,Columns*Width), FMath::Max(Canvas.Y,Rows*Height));
+	return Spec;
+}
+
 bool FTSAVEventBuilder::Read(UWorld* World,FTSAVEventOptions& Options,bool& bInferred)
 {
 	FTSAVEventEdit Edit;
@@ -301,6 +336,13 @@ void FTSAVEventEdit::ReadLiveSettings()
 		if (bInferred) O.Backdrop.BottomCm=FMath::Max(0.f,float(Wall->GetActorLocation().Z)-O.DeckHeightCm-Wall->PanelHeightCm*Wall->Rows*.5f);
 	}
 	auto& V=O.Video;
+	for (const auto* Key:{TEXT("left"),TEXT("right")})
+		if (auto* Surface=Cast<ATSAVLEDWall>(Live.FindRef(Key)))
+		{
+			FTSAVBackdropSpec Spec;
+			Spec.ReadFrom(*Surface);
+			(FCString::Strcmp(Key,TEXT("left"))==0?V.LeftMap:V.RightMap).Read(Spec);
+		}
 	auto* Side=Live.FindRef(TEXT("left"));
 	if (!Side) Side=Live.FindRef(TEXT("right"));
 	if (auto* Wall=Cast<ATSAVLEDWall>(Side))
@@ -372,6 +414,9 @@ namespace TSAVEdit
 		}
 		if (A.bProjection!=B.bProjection) return false;
 		if (A.bProjection) return FTSAVProjectionSpec::StaticStruct()->CompareScriptStruct(&A.Projection,&B.Projection,0);
+		const auto& OldMap=Key==TEXT("left")?A.LeftMap:A.RightMap;
+		const auto& NewMap=Key==TEXT("left")?B.LeftMap:B.RightMap;
+		if (!FTSAVSideMap::StaticStruct()->CompareScriptStruct(&OldMap,&NewMap,0)) return false;
 		if (Old.bAdvanced!=Next.bAdvanced) return false;
 		if (!Next.bAdvanced)
 			return Old.RoomWidthCm==Next.RoomWidthCm && Old.StageWidthCm==Next.StageWidthCm &&

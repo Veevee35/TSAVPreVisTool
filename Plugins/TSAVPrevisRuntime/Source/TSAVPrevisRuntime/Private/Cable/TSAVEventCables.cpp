@@ -2,6 +2,7 @@
 #include "Cable/TSAVCableSubsystem.h"
 #include "TSAVCableData.h"
 #include "TSAVNovaStar.inl"
+#include "TSAVCabinetPatch.h"
 #include "EngineUtils.h"
 #include "Audio/TSAVAudio.h"
 #include "Engine/GameInstance.h"

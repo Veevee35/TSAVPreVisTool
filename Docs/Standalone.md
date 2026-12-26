@@ -1,6 +1,6 @@
 # Event Production Planner for Windows
 
-## Upgrade to 5.9.19
+## Upgrade to 5.9.20
 
 Save your show and close Event Production Planner before running the MSI. Setup stops if the installed application is still in use. Wait for the app to close and run the upgrade again under the same Windows account.
 
@@ -24,11 +24,25 @@ For example, under **Keybinds > Blocking**, find **Camera / performer** in the *
 
 ![Settings for the show, viewer, controls and playback](Guide/Settings.png)
 
+## Choose external video inputs
+
+Open **Video switcher > External sources**. Search for an NDI sender on the network or a local Spout sender sharing a Windows DirectX texture. Choose **+ Add** for each feed you need. Confirm the picture on **PVW** before taking it live. The switcher remembers chosen senders with the show. To drop one, route every bus using it to another input, then choose **Remove**.
+
+## Map an LED wall
+
+1. Set cabinet dimensions, native pixels, rows and columns in **Advanced start > Video**. For each side wall choose **Pixel map**. For a backdrop open **Full LED editor > Edit pixel map**. To change an existing wall, select it and open the LED wall editor.
+2. Match **Input raster** to the feed. Drag cabinets, or enter the selected group's X and Y in pixels from the upper left. Ctrl toggles individual cabinets and Shift selects a rectangle. Disable snapping to move by individual pixels. Overlap repeats a section of the input. Pick obscured cabinets in **Wall from the audience**.
+3. Bring any red cabinets inside the raster. Choose **Apply pixel map**. **Stretch full input** restores full-frame scaling.
+4. Under **Port wiring**, choose an Ethernet port and click or drag through the cabinets in signal order. Right-drag to release a cabinet back to automatic routing. Each label gives the output and its position in that chain. Row and column presets replace existing paths. Power chains are independent.
+5. Choose **Apply wiring**, then apply the wall and save your show. Check the actual processor and per-port loads under **Show planner > Cable paths > LED walls**. Preview and regenerate existing cable runs after wiring changes. This workflow plans the wall and simulates the picture. Configure the hardware separately.
+
+[Inspect the input map](Guide/PixelMap.png) or [follow the Ethernet chains](Guide/PortMap.png).
+
 ## Arrange a camera Multiview
 
 Open **Video > Multiview** or choose **Multiview** in the switcher. Drag its tab to a second monitor to keep every camera feed visible. Red **PGM** and green **PVW** identify Program and Preview. Drag one tile onto another to swap positions. **Reset layout** restores input order. Save the show to keep your layout.
 
-Turn on **Control camera** in the switcher. Click an available feed in that switcher's Multiview to control it immediately, even in a detached window. The **CTRL** badge follows your selection. Program and Preview keep their assigned sources. Moving a camera marked **PGM** changes the live shot.
+Open **Video > Camera control**, select the camera and choose **Control camera**. Click an available feed in that switcher's Multiview to control it immediately, even in a detached window. The **CTRL** badge follows your selection. Program and Preview keep their assigned sources. Moving a camera marked **PGM** changes the live shot.
 
 With either page active, press **D-pad Up** for the next camera or **D-pad Down** for the previous one. Each press follows the tile order, skips locked or unavailable cameras and wraps at either end. During a take, control stays with the recording camera until you choose **Keep move** or **Cancel**.
 
@@ -36,25 +50,26 @@ With either page active, press **D-pad Up** for the next camera or **D-pad Down*
 
 ## Check motion on a room screen
 
-During a private rehearsal, send a camera to a screen and pan across the stage. **Balanced** reduces trails on video while smoothing the room over several frames. For fast action, open **Settings > Graphics > Screen motion**, choose **Sharp video** and click **Apply & close**. The 3D view uses only the current frame. Fine edges on truss and railings may shimmer. Return to **Balanced** to smooth those edges.
+During a private rehearsal, route a camera to a screen in **Video switcher**. Choose that camera on the **Camera control** page and pan across the stage. **Balanced** reduces trails on video while smoothing the room over several frames. For fast action, open **Settings > Graphics > Screen motion**, choose **Sharp video** and click **Apply & close**. The 3D view uses only the current frame. Fine edges on truss and railings may shimmer. Return to **Balanced** to smooth those edges.
 
 This preference stays on this PC. Both modes keep your camera focus, iris and timeline moves. If the switcher image is still soft when the camera stops moving, check focus. Close Multiview when you no longer need to monitor every angle to reduce GPU load.
 
 ## Record a camera move
 
 1. In **Timeline**, pause and click the ruler where the move should start. Turn off timecode chase and leave Blocking. During rehearsal, disarm any outputs you don't intend to trigger. Recording runs the rest of the show, including armed cues.
-2. Open **Video switcher**. Choose an unlocked virtual camera from the list and click **Control camera**. The private monitor follows it without changing any bus. Check for **ON AIR** before moving a Program camera.
+2. Open **Video > Camera control** or click **Camera control** from the switcher or Multiview. Drag its tab to a second monitor to keep controlling a shot while switching inputs with the mouse. Choose an unlocked virtual camera from the list and click **Control camera**. The private monitor follows it without changing any bus. Check for **ON AIR** before moving a Program camera.
 3. Frame the starting shot. Pan and tilt with the right stick. Push the left stick up to zoom in, down to zoom out, left to open the iris or right to close it. Use LT for nearer focus and RT for farther focus. Click the right stick (R3) to toggle continuous autofocus on the center of the shot. Either trigger returns to manual focus. The timeline records the resulting focus distances. Use Frame stage to recover a wide shot. Choose Auto or a specific XInput number and center both sticks after connecting.
-4. Select **Record move**, perform the move, then choose **Keep move**. **Cancel** discards the active take and restores the starting shot. Leaving both the switcher and its Multiview keeps the take and pauses camera control until you return. Choose **End control** to return to routing.
-5. Open **Timeline > Characters + cameras**. Select the camera row and choose **Play from start**. Drag a take or edit **Track start** to shift the whole row. Recording over an existing take replaces only the recorded interval. Save the event to keep the tracks.
+4. Move one control, then tap **LB** to slow it down or **RB** to speed it up. The highlighted slider and the Multiview header show which control will change. Four taps halve or double its speed. Hold a bumper on an XInput controller for a larger change. You can also drag any sensitivity slider from 0.01% to 300%. The logarithmic scale allows smaller changes at the slow end.
+5. Select **Record move**, perform the move, then choose **Keep move**. **Cancel** discards the active take and restores the starting shot. Choose **Keep move** in Camera control or Multiview before switching pages. Leaving both pages keeps your take and pauses the controller. Choose **End control** when you finish.
+6. Open **Timeline > Characters + cameras**. Select the camera row and choose **Play from start**. Drag a take or edit **Track start** to shift the whole row. Recording over an existing take replaces only the recorded interval. Save the event to keep the tracks.
 
-If movement stops, check the XInput number on the switcher. With **Auto** selected, center the sticks and release both triggers after reconnecting. Choose a specific slot to ignore other controllers. If the receiver stays unresponsive, power cycle the controller. Raise **Stick dead zone** under **Settings > Camera control** for a stick that drifts near the center.
+If movement stops, check the XInput number in **Camera control**. With **Auto** selected, center the sticks and release both triggers after reconnecting. Choose a specific slot to ignore other controllers. If the receiver stays unresponsive, power cycle the controller. Raise **Stick dead zone** under **Settings > Camera control** for a stick that drifts near the center.
 
-**R3** toggles autofocus in the switcher and Free cam in Blocking. Autofocus holds its last distance when the center is empty. The camera samples visible surfaces around the center of the feed. Use the triggers to focus through foreground objects.
+**R3** toggles autofocus in **Camera control** and Free cam in Blocking. Autofocus holds its last distance when the center is empty. The camera samples visible surfaces around the center of the feed. Use the triggers to focus through foreground objects.
 
 Camera tracks operate the simulated cameras locally. Use separate Video cues for switcher cuts. Recorded movement sends no VISCA commands.
 
-![Control camera in the video switcher](Guide/CameraControl.png)
+![Camera control page with live monitor and sensitivity sliders](Guide/CameraControl.png)
 
 ![Two independent camera tracks on the show timeline](Guide/CameraMoves.png)
 
@@ -319,7 +334,7 @@ Keep the original file in place. Shows store its path. If a still goes missing, 
 
 - **CUT is disabled.** Choose a Preview source different from Program and check that the switcher is unlocked. For a second angle, move the room view, then choose **Quick tools > Camera**. The new virtual camera takes the current viewpoint.
 - **NDI / Program** sends 1080p30 Program video without audio. Enter a unique sender name, choose **Start NDI** and monitor the receiver count. The sender stays live if you close the tab. Choose **Stop NDI** to stop it.
-- **A source is missing.** Choose **Refresh inputs**. To enter a stream manually, type a name and a stream URL or NDI sender name, then choose **Add input**. A listed sender still needs to supply a playable feed.
+- **A source is missing.** Check **External sources** for NDI and Spout senders. Use **Refresh inputs** for local sources. To enter a stream manually, type a name and a stream URL or NDI sender name, then choose **Add input**. A listed sender still needs to supply a playable feed.
 - **Program changes but a screen stays put.** Check the Program screen count and the highlighted bus on that screen. Unlock the screen if needed. If the image is blank, check the wall's canvas mapping. The cable map documents the planned SDI runs. The switcher controls what appears on the simulated screens.
 
 ## Plan the production

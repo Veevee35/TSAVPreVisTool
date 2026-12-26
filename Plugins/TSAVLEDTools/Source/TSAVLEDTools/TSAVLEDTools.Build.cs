@@ -26,6 +26,11 @@ public class TSAVLEDTools : ModuleRules
 
 		PrivateDependencyModuleNames.Add("MediaIOCore");
 		PrivateDependencyModuleNames.Add("NDIMedia");
+		PrivateDependencyModuleNames.Add("RHI");
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PublicSystemLibraries.AddRange(new string[] { "d3d11.lib", "dxgi.lib" });
+		}
 		PrivateDependencyModuleNames.Add("ImageWriteQueue");
 		PrivateDependencyModuleNames.Add("ImageWrapper");
 		PrivateDependencyModuleNames.Add("Nanosvg");

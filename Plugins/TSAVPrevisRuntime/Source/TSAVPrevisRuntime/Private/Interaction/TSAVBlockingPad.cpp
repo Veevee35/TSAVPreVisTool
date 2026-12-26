@@ -236,7 +236,7 @@ bool FTSAVBlockingPad::Verify()
 	if(!Test.Pressed(EKeys::Gamepad_RightThumbstick))return false;
 	Test.UpdateCamera(Samples,INDEX_NONE,.24f);
 	if(Test.Pressed(EKeys::Gamepad_RightThumbstick))return false;
-	for (const auto& Key:{EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Down})
+	for (const auto& Key:{EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Down,EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder})
 	{
 		Samples[1].Buttons=TSAVBlockingInput::Mask(Key);
 		Test.UpdateCamera(Samples,1,.24f);

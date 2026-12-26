@@ -55,6 +55,7 @@ public:
 	bool ReviewLightPatch();
 	bool ReviewSettings(int32 Step);
 	void CaptureVideoSwitcher() { ExecuteMenuAction(ETSAVMenuAction::SelectSwitcher); }
+	void CaptureCameraControl() { ExecuteMenuAction(ETSAVMenuAction::CameraControl); }
 	void CaptureMultiview() { ExecuteMenuAction(ETSAVMenuAction::Multiview); }
 	void CaptureShowLook(bool bSave) { ExecuteMenuAction(bSave ? ETSAVMenuAction::ExportImage : ETSAVMenuAction::HouseDim); }
 #endif
@@ -63,7 +64,7 @@ public:
 	void ShowEventSetup();
 	void SetPresentation(bool bEnabled);
 	void LightingAction(ETSAVMenuAction Action) { HideMenu(); ExecuteMenuAction(Action); }
-	void OpenVideoPanel(ATSAVVideoSwitcher* Router,bool bMultiview);
+	void OpenVideoPanel(ATSAVVideoSwitcher* Router,ETSAVMenuAction Page);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;

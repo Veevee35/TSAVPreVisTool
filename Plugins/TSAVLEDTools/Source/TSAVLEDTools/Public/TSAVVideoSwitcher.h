@@ -15,12 +15,13 @@ class UStreamMediaSource;
 class UTexture;
 class FTSAVNDIProgram;
 class FTSAVBusFeed;
+class FTSAVSpoutReceiver;
 
 UENUM(BlueprintType)
 enum class ETSAVVideoInputKind : uint8
 {
 	MediaAsset UMETA(DisplayName = "Media Source Asset"),
-	StreamUrl UMETA(DisplayName = "Stream / NDI URL"),
+	StreamUrl UMETA(DisplayName = "Stream / NDI / Spout URL"),
 	CameraFeed UMETA(DisplayName = "Camera Feed"),
 	StillImage UMETA(DisplayName = "Still image"),
 };
@@ -119,6 +120,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Event Production Planner|Video|Inputs")
 	FGuid AddStreamInput(const FText& Label, const FString& StreamUrl);
 
+	/** Discovery never adds an input, starts playback or changes a crosspoint. */
+	void ListExternalSources(TArray<FString>& NDI, TArray<FString>& Spout, FString& NDIStatus, FString& SpoutStatus);
+	FGuid AddExternalInput(const FString& Url, const FText& Label=FText::GetEmpty());
+	FString GetExternalStatus(FGuid InputId);
+
 	/** Add the camera-independent background once without taking a live bus. */
 	FGuid EnsureBackdropInput();
 	FGuid AddStillInput(const FString& Path, FString& Error, FGuid NotesOwnerId = FGuid());
@@ -171,6 +177,8 @@ public:
 	const FString& GetNDIProgramName() const { return NDIProgramName; }
 #if !UE_BUILD_SHIPPING
 	bool ValidateNDIProgramOffline();
+	bool ValidateExternalInputsOffline();
+	bool ValidateSpoutReceiverOffline();
 	bool ValidateMultiviewOrderOffline();
 #endif
 
@@ -202,6 +210,13 @@ private:
 	void BroadcastBusChanged(FName BusName);
 	void UpdateRealtimeProviders(bool bReleaseAll = false);
 	TMap<FName,TWeakPtr<FTSAVBusFeed>> BusFeeds;
+	TMap<FGuid,TSharedPtr<FTSAVSpoutReceiver>> SpoutReceivers;
+	TArray<FString> RecentNDI, RecentSpout;
+	FString RecentNDIStatus, RecentSpoutStatus;
+	double NextExternalScan = 0.;
+	void UpdateSpoutReceivers(const TSet<FGuid>& Active);
+	void TickSpoutReceivers();
+	UTexture* GetSpoutTexture(FGuid Id) const;
 	TSharedPtr<FTSAVNDIProgram> NDIProgram;
 	FString NDIProgramName = TEXT("Event Production Planner PGM");
 	FString NDIError;

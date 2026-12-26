@@ -64,7 +64,7 @@
       },
       {
         "title": "Record a move for the closer shot",
-        "body": "Pause at 14 seconds. In the switcher, choose the close camera and click **Control camera**. Click **Record move**. Use the right stick to pan, the left stick to zoom and adjust iris, and the triggers for focus. Choose **Keep move** after the cut. Go to **Characters + cameras**, select the camera row and choose **Play from start**. Drag a take or edit **Track start** to retime the row. A new take replaces only its recorded interval. Video cues still determine which feed is on Program."
+        "body": "Pause at 14 seconds. Open **Video > Camera control**, choose the close camera and click **Control camera**. Move a stick or trigger, then tap **LB** or **RB** to trim that control’s speed. Click **Record move**. Use the right stick to pan, the left stick to zoom and adjust iris, and the triggers for focus. Choose **Keep move** after the cut. Go to **Characters + cameras**, select the camera row and choose **Play from start**. Drag a take or edit **Track start** to retime the row. A new take replaces only its recorded interval. Video cues still determine which feed is on Program."
       },
       {
         "title": "Prepare the graphics trigger",

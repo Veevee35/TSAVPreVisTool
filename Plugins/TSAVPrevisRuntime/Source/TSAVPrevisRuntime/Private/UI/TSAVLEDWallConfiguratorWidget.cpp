@@ -3,6 +3,7 @@
 #include "UI/TSAVLEDWallConfiguratorWidget.h"
 #include "UI/TSAVMathField.h"
 #include "UI/TSAVCalculation.h"
+#include "UI/TSAVPixelMap.h"
 #include "TSAVPanelStyle.h"
 #include "UI/TSAVF34Widget.h"
 #include "TSAVDragReview.h"
@@ -12,8 +13,6 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
-#include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
 #include "Components/CheckBox.h"
 #include "Components/ComboBoxString.h"
 #include "Components/EditableTextBox.h"
@@ -875,29 +874,18 @@ void UTSAVLEDWallConfiguratorWidget::BuildLayout()
 	AddVertical(*Center, *HeaderControls);
 
 	AddSection(*WidgetTree, *Center, FText::FromString(TEXT("4")), NSLOCTEXT("TSAVPreVis", "LEDCanvasSection", "PROCESSOR CANVAS"),
-		NSLOCTEXT("TSAVPreVis", "LEDCanvasHelp", "Use the full video by default. For a shared processor, enable mapping and set the source rectangle in pixels."));
+		NSLOCTEXT("TSAVPreVis", "LEDCanvasHelp", "Drag cabinets on the processor input or enter pixel coordinates. Set the input size to the source raster for 1:1 playback."));
+	UButton* EditMap = CreateButton(*WidgetTree,FText::FromString(TEXT("Edit pixel map")));
+	EditMap->OnClicked.AddDynamic(this,&UTSAVLEDWallConfiguratorWidget::OpenPixelMap);
+	AddVertical(*Center,*EditMap,FMargin(0,5,0,2));
+	UButton* Wiring = CreateButton(*WidgetTree,FText::FromString(TEXT("Port wiring")));
+	Wiring->OnClicked.AddDynamic(this,&UTSAVLEDWallConfiguratorWidget::OpenConnections);
+	AddVertical(*Center,*Wiring,FMargin(0,2,0,5));
 	MappingCheck = WidgetTree->ConstructWidget<UCheckBox>();
-	MappingCheck->SetContent(CreateText(*WidgetTree, FText::FromString(TEXT("Map part of the processor canvas")), 10, PrimaryTextColor, true));
+	MappingCheck->SetContent(CreateText(*WidgetTree, FText::FromString(TEXT("Use pixel map   /   Off stretches the full input")), 10, PrimaryTextColor, true));
 	MappingCheck->OnCheckStateChanged.AddDynamic(this, &UTSAVLEDWallConfiguratorWidget::MappingChanged);
 	AddVertical(*Center, *MappingCheck, FMargin(0,4));
-	CanvasPreview = WidgetTree->ConstructWidget<UCanvasPanel>();
-	UBorder* CanvasBackground = WidgetTree->ConstructWidget<UBorder>();
-	CanvasBackground->SetBrushColor(FLinearColor(0.012f, 0.016f, 0.023f, 1.0f));
-	if (UCanvasPanelSlot* LayoutSlot = CanvasPreview->AddChildToCanvas(CanvasBackground))
-	{
-		LayoutSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-		LayoutSlot->SetOffsets(FMargin(0.0f));
-		LayoutSlot->SetZOrder(0);
-	}
-	ScreenPreview = WidgetTree->ConstructWidget<UBorder>();
-	ScreenPreview->SetBrushColor(FLinearColor(0.04f, 0.62f, 0.86f, 0.72f));
-	ScreenPreview->SetContent(CreateText(*WidgetTree, NSLOCTEXT("TSAVPreVis", "LEDCanvasScreen", "LED WALL"), 11, PrimaryTextColor));
-	if (UCanvasPanelSlot* LayoutSlot = CanvasPreview->AddChildToCanvas(ScreenPreview))
-	{
-		LayoutSlot->SetAnchors(FAnchors(0.0f, 0.0f, 0.25f, 0.25f));
-		LayoutSlot->SetOffsets(FMargin(0.0f));
-		LayoutSlot->SetZOrder(1);
-	}
+	CanvasPreview = WidgetTree->ConstructWidget<UNativeWidgetHost>();
 	USizeBox* CanvasHeightBox = WidgetTree->ConstructWidget<USizeBox>();
 	CanvasHeightBox->SetHeightOverride(135.0f);
 	CanvasHeightBox->SetContent(CanvasPreview);
@@ -905,7 +893,7 @@ void UTSAVLEDWallConfiguratorWidget::BuildLayout()
 	CanvasStatusText = CreateText(*WidgetTree, FText::GetEmpty(), 10, SuccessColor, true);
 	AddVertical(*Center, *CanvasStatusText, FMargin(0.0f, 5.0f, 0.0f, 0.0f));
 
-	UButton* FitCanvas = CreateButton(*WidgetTree, FText::FromString(TEXT("Match canvas to wall pixels")));
+	UButton* FitCanvas = CreateButton(*WidgetTree, FText::FromString(TEXT("Reset map to wall pixels")));
 	FitCanvas->OnClicked.AddDynamic(this, &UTSAVLEDWallConfiguratorWidget::FitCanvasClicked);
 	AddVertical(*Center, *FitCanvas, FMargin(0,5));
 
@@ -1073,11 +1061,19 @@ void UTSAVLEDWallConfiguratorWidget::LoadFromWall()
 	for (int32 I=0; I<FMath::Min(PanelEdgeStyles.Num(), SourceWall->PanelEdgeStyles.Num()); ++I)
 		PanelEdgeStyles[I] = SourceWall->PanelEdgeStyles[I];
 	PanelBends = SourceWall->PanelBends;
+	CabinetPixelOffsets=SourceWall->CabinetPixelOffsets;
+	CabinetDataLinks=SourceWall->CabinetDataLinks;
 	PanelBends.SetNum(LayoutColumns * LayoutRows);
 	StylesBeforeBlank = SourceWall->StylesBeforeBlank;
 	SelectionBeforeDrag.Reset();
 	SelectionAnchor = FIntPoint::NoneValue;
-	MappingCheck->SetIsChecked(bEditing && SourceWall->bUseCanvasMapping);
+	MappingCheck->SetIsChecked(!bEditing || SourceWall->bUseCanvasMapping);
+	if (!bEditing)
+	{
+		const auto Size=SourceWall->GetWallResolutionPixels();
+		SetFieldText(CanvasWidth,FString::FromInt(FMath::Max(Size.X,1920)));
+		SetFieldText(CanvasHeight,FString::FromInt(FMath::Max(Size.Y,1080)));
+	}
 	PanelSelection.Init(false, LayoutColumns * LayoutRows);
 	if (LinkPatternCombo)
 	{
@@ -1176,6 +1172,8 @@ void UTSAVLEDWallConfiguratorWidget::ReadShape(FTSAVLEDShape& Shape) const
 	Shape.PanelEdgeStyles.SetNum(LayoutColumns * LayoutRows);
 	Shape.StylesBeforeBlank = StylesBeforeBlank;
 	Shape.PanelBends = PanelBends;
+	Shape.CabinetPixelOffsets=CabinetPixelOffsets;
+	Shape.CabinetDataLinks=CabinetDataLinks;
 	if (!PanelBends.ContainsByPredicate([](const FTSAVLEDPanelBend& Bend){ return Bend.bEnabled; }))
 		Shape.PanelBends.Reset();
 }
@@ -1297,6 +1295,8 @@ void UTSAVLEDWallConfiguratorWidget::ResizeLayoutData(int32 NewColumns, int32 Ne
 	// must not silently regain old seam angles when enlarged again.
 	FTSAVBackdropSpec Spec;
 	ReadShape(Spec);
+	Spec.PanelResolutionX=GetIntField(PanelResolutionX,128);
+	Spec.PanelResolutionY=GetIntField(PanelResolutionY,128);
 	Spec.Resize(NewColumns, NewRows);
 	SetFieldText(ColumnSeams, JoinFloatValues(Spec.ColumnSeamAnglesDegrees));
 	SetFieldText(RowSeams, JoinFloatValues(Spec.RowSeamAnglesDegrees));
@@ -1322,6 +1322,8 @@ void UTSAVLEDWallConfiguratorWidget::ResizeLayoutData(int32 NewColumns, int32 Ne
 	LayoutRows = NewRows;
 	PanelEdgeStyles = MoveTemp(Spec.PanelEdgeStyles);
 	PanelBends = MoveTemp(Spec.PanelBends);
+	CabinetPixelOffsets=MoveTemp(Spec.CabinetPixelOffsets);
+	CabinetDataLinks=MoveTemp(Spec.CabinetDataLinks);
 	PanelBends.SetNum(NewColumns * NewRows);
 	StylesBeforeBlank = MoveTemp(Spec.StylesBeforeBlank);
 	PanelSelection = MoveTemp(NewSelection);
@@ -1506,24 +1508,11 @@ void UTSAVLEDWallConfiguratorWidget::RefreshSummaryAndCanvas()
 		CanvasStatusText->SetText(GetCanvasStatus());
 		CanvasStatusText->SetColorAndOpacity(bFits ? SuccessColor : ErrorColor);
 	}
-	if (ScreenPreview)
+	if (CanvasPreview)
 	{
-		ScreenPreview->SetVisibility(MappingCheck->IsChecked() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-		if (UPanelWidget* PreviewFrame = CanvasPreview->GetParent())
-			PreviewFrame->SetVisibility(MappingCheck->IsChecked() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-		ScreenPreview->SetBrushColor(bFits ? FLinearColor(0.04f, 0.62f, 0.86f, 0.72f) : FLinearColor(0.9f, 0.12f, 0.08f, 0.78f));
-		if (UCanvasPanelSlot* LayoutSlot = Cast<UCanvasPanelSlot>(ScreenPreview->Slot))
-		{
-			const float CanvasW = static_cast<float>(FMath::Max(GetIntField(CanvasWidth, 1), 1));
-			const float CanvasH = static_cast<float>(FMath::Max(GetIntField(CanvasHeight, 1), 1));
-			const FIntPoint WallResolution = GetDraftWallResolution();
-			const float X0 = FMath::Clamp(static_cast<float>(GetIntField(CanvasX, 0)) / CanvasW, 0.0f, 1.0f);
-			const float Y0 = FMath::Clamp(static_cast<float>(GetIntField(CanvasY, 0)) / CanvasH, 0.0f, 1.0f);
-			const float X1 = FMath::Clamp((static_cast<float>(GetIntField(CanvasX, 0)) + WallResolution.X) / CanvasW, X0, 1.0f);
-			const float Y1 = FMath::Clamp((static_cast<float>(GetIntField(CanvasY, 0)) + WallResolution.Y) / CanvasH, Y0, 1.0f);
-			LayoutSlot->SetAnchors(FAnchors(X0, Y0, X1, Y1));
-			LayoutSlot->SetOffsets(FMargin(0.0f));
-		}
+		const bool bMapped=MappingCheck->IsChecked();
+		if (auto* Box=CanvasPreview->GetParent()) Box->SetVisibility(bMapped?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
+		if (bMapped) CanvasPreview->SetContent(FTSAVPixelMap::Preview(PixelDraft()));
 	}
 	UpdateUndoRedoButtons();
 }
@@ -1721,6 +1710,39 @@ void UTSAVLEDWallConfiguratorWidget::SetGridPreset(int32 NewColumns, int32 NewRo
 	RefreshPreviewClicked();
 }
 
+FTSAVBackdropSpec UTSAVLEDWallConfiguratorWidget::PixelDraft() const
+{
+	using namespace TSAVLEDConfigurator::Private;
+	FTSAVBackdropSpec Draft;
+	ReadShape(Draft);
+	Draft.PanelResolutionX=FMath::Clamp(GetIntField(PanelResolutionX,128),1,MAX_int32/64);
+	Draft.PanelResolutionY=FMath::Clamp(GetIntField(PanelResolutionY,128),1,MAX_int32/64);
+	Draft.CanvasResolution={GetIntField(CanvasWidth,1920),GetIntField(CanvasHeight,1080)};
+	Draft.CanvasPosition={GetIntField(CanvasX,0),GetIntField(CanvasY,0)};
+	Draft.bUseCanvasMapping=MappingCheck->IsChecked();
+	return Draft;
+}
+
+void UTSAVLEDWallConfiguratorWidget::OpenPixelMap()
+{
+	using namespace TSAVLEDConfigurator::Private;
+	if (!ValidateDraft(false)) return;
+	FTSAVPixelMap::Open(GetWorld(),PixelDraft(),[Weak=TWeakObjectPtr<UTSAVLEDWallConfiguratorWidget>(this)](const FTSAVBackdropSpec& Map)
+	{
+		auto* Editor=Weak.Get();
+		if (!Editor || Editor->LayoutColumns!=Map.Columns || Editor->LayoutRows!=Map.Rows) return;
+		Editor->CabinetPixelOffsets=Map.CabinetPixelOffsets;
+		Editor->SetFieldText(CanvasWidth,FString::FromInt(Map.CanvasResolution.X));
+		Editor->SetFieldText(CanvasHeight,FString::FromInt(Map.CanvasResolution.Y));
+		Editor->SetFieldText(CanvasX,FString::FromInt(Map.CanvasPosition.X));
+		Editor->SetFieldText(CanvasY,FString::FromInt(Map.CanvasPosition.Y));
+		Editor->MappingCheck->SetIsChecked(Map.bUseCanvasMapping);
+		Editor->UpdateControls();
+		Editor->RefreshSummaryAndCanvas();
+		Editor->SetStatus(FText::FromString(TEXT("Pixel map staged. Apply this wall to keep the change.")),true);
+	});
+}
+
 void UTSAVLEDWallConfiguratorWidget::FitCanvasClicked()
 {
 	using namespace TSAVLEDConfigurator::Private;
@@ -1731,6 +1753,7 @@ void UTSAVLEDWallConfiguratorWidget::FitCanvasClicked()
 		return;
 	}
 	const FIntPoint Size = GetDraftWallResolution();
+	CabinetPixelOffsets.Reset();
 	SetFieldText(CanvasWidth, FString::FromInt(Size.X));
 	SetFieldText(CanvasHeight, FString::FromInt(Size.Y));
 	SetFieldText(CanvasX, TEXT("0"));
@@ -1823,12 +1846,9 @@ bool UTSAVLEDWallConfiguratorWidget::DoesScreenFitCanvas() const
 {
 	using namespace TSAVLEDConfigurator::Private;
 	if (!MappingCheck->IsChecked()) return true;
-	const FIntPoint WallResolution = GetDraftWallResolution();
-	const int32 Width = GetIntField(CanvasWidth, 0);
-	const int32 Height = GetIntField(CanvasHeight, 0);
-	const int32 X = GetIntField(CanvasX, 0);
-	const int32 Y = GetIntField(CanvasY, 0);
-	return Width > 0 && Height > 0 && X >= 0 && Y >= 0 && X <= Width - WallResolution.X && Y <= Height - WallResolution.Y;
+	return FTSAVLEDShape::PixelMapFits(LayoutColumns,LayoutRows,{GetIntField(PanelResolutionX,0),GetIntField(PanelResolutionY,0)},
+		{GetIntField(CanvasWidth,0),GetIntField(CanvasHeight,0)},{GetIntField(CanvasX,-1),GetIntField(CanvasY,-1)},
+		CabinetPixelOffsets,PanelEdgeStyles);
 }
 
 FIntPoint UTSAVLEDWallConfiguratorWidget::GetDraftWallResolution() const
@@ -1870,6 +1890,9 @@ FText UTSAVLEDWallConfiguratorWidget::GetCanvasStatus() const
 	const int32 X = GetIntField(CanvasX, 0);
 	const int32 Y = GetIntField(CanvasY, 0);
 	if (!MappingCheck->IsChecked()) return FText::FromString(TEXT("The full video fills this wall."));
+	if (!CabinetPixelOffsets.IsEmpty())
+		return DoesScreenFitCanvas() ? FText::FromString(FString::Printf(TEXT("Custom cabinet map   /   %d x %d px input"),Width,Height))
+			: FText::FromString(TEXT("Open the pixel map to bring red cabinets inside the input."));
 	if (DoesScreenFitCanvas())
 	{
 		return FText::Format(NSLOCTEXT("TSAVPreVis", "RuntimeLEDCanvasFits", "Screen fits: X {0}-{1}, Y {2}-{3} on the {4} x {5} canvas."),
@@ -2759,7 +2782,7 @@ bool UTSAVLEDWallConfiguratorWidget::ValidateDraftWorkflow()
     UE_LOG(LogTSAVPrevisRuntime,Display,TEXT("TSAV_GLOBAL_UNITS_PASS LED draft, radius, mass, labels and unchanged wall"));
 	OpenForWall(nullptr);
 	WideClicked();
-	if (ConfiguredWall || GetPanelCellCount() != 144 || MappingCheck->IsChecked()) return Fail(TEXT("new presentation draft"));
+	if (ConfiguredWall || GetPanelCellCount() != 144 || !MappingCheck->IsChecked()) return Fail(TEXT("new pixel-mapped draft"));
 	BannerClicked();
 	if (GetPanelCellCount() != 36) return Fail(TEXT("banner preset"));
 	SetFieldText(Columns,TEXT("6abc"));
@@ -2831,6 +2854,9 @@ bool UTSAVLEDWallConfiguratorWidget::ValidateDraftWorkflow()
 		!ConfiguredWall->StylesBeforeBlank.IsEmpty() || ConfiguredWall->bUseFantekTowers || TowerInstances(ConfiguredWall) != 0 ||
 		!ConfiguredWall->RestoreTSAVState(DraftPower) || !HasPower(ConfiguredWall))
 		return Fail(TEXT("legacy route or support restore"));
+	if (!FTSAVPixelMap::Review(*ConfiguredWall) || !HasPower(ConfiguredWall))
+		return Fail(TEXT("cabinet mapping, UV sampling or patch persistence"));
+	UE_LOG(LogTSAVPrevisRuntime,Display,TEXT("TSAV_PIXEL_MAP_PASS offsets=1 mesh=1 blanks=1 links=1 resize=1 legacy=1"));
 	if (ConfiguredWall->PanelEdgeStyles[0]!=ETSAVLEDPanelEdgeStyle::Disabled ||
 		ConfiguredWall->StylesBeforeBlank.Num()!=1 || ConfiguredWall->StylesBeforeBlank.FindRef(0)!=ETSAVLEDPanelEdgeStyle::DiagonalBottomLeft)
 		return Fail(TEXT("remember a blanked diagonal cut after actor state reload"));

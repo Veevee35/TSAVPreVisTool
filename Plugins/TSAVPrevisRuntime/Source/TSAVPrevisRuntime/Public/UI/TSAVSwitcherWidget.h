@@ -12,12 +12,13 @@ class STSAVMultiview;
 namespace TSAVSwitch {class SCameraDesk;}
 
 // The camera being operated is distinct from all bus assignments. Share it
-// between the two workbench tools even when one of them is closed.
+// between Camera control and Multiview even when one is closed.
 struct FTSAVCameraSelection
 {
 	FGuid Input;
 	TWeakPtr<TSAVSwitch::SCameraDesk> Desk;
 	TWeakPtr<STSAVMultiview> Multiview;
+	TWeakPtr<SWidget> Switcher;
 	void Select(FGuid Id);
 };
 
@@ -38,6 +39,18 @@ public:
 	static bool ValidateConfidenceNotes(ATSAVVideoSwitcher* Switcher, ATSAVMediaSurfaceActor* Monitor);
 #endif
 
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+};
+
+UCLASS()
+class UTSAVCameraControlWidget final : public UUserWidget
+{
+	GENERATED_BODY()
+public:
+	TWeakObjectPtr<ATSAVVideoSwitcher> Router;
+	TWeakObjectPtr<UTSAVMainWidget> Main;
+	TSharedPtr<FTSAVCameraSelection> Selection;
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 };

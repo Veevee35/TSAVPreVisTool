@@ -12,7 +12,6 @@
 class ATSAVVideoSwitcher;
 class UBorder;
 class UButton;
-class UCanvasPanel;
 class UCheckBox;
 class UComboBoxString;
 class UEditableTextBox;
@@ -143,6 +142,14 @@ private:
 
 	UFUNCTION()
 	void FitCanvasClicked();
+
+	UFUNCTION()
+	void OpenPixelMap();
+
+	FTSAVBackdropSpec PixelDraft() const;
+
+	UFUNCTION()
+	void OpenConnections();
 
 	UFUNCTION()
 	void FieldCommitted(const FText& Text, ETextCommit::Type How);
@@ -310,10 +317,7 @@ private:
 	TObjectPtr<UCheckBox> SplitCurveCheck;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UCanvasPanel> CanvasPreview;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> ScreenPreview;
+	TObjectPtr<class UNativeWidgetHost> CanvasPreview;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> SummaryText;
@@ -348,6 +352,8 @@ private:
 	TArray<ETSAVLEDPanelEdgeStyle> PanelEdgeStyles;
 	TMap<int32, ETSAVLEDPanelEdgeStyle> StylesBeforeBlank;
 	TArray<FTSAVLEDPanelBend> PanelBends;
+	TArray<FIntPoint> CabinetPixelOffsets;
+	TArray<FIntPoint> CabinetDataLinks;
 	TArray<FString> LoadedPanelValues;
 	TArray<bool> PanelSelection;
 	TArray<FLinearColor> CellColors;

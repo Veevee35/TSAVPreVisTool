@@ -143,6 +143,111 @@ namespace TSAVSwitch
 		TStrongObjectPtr<UTexture> HeldTexture;
 	};
 
+	static TSharedRef<SButton> Button(const TCHAR* Title, TFunction<void()> Fn, FLinearColor Tint=Key)
+	{
+		return SNew(SButton).ButtonStyle(TSAVDialog::ButtonStyle()).ButtonColorAndOpacity(Tint)
+			.ContentPadding(FMargin(13,8)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			.OnClicked_Lambda([Fn=MoveTemp(Fn)]{Fn();return FReply::Handled();})
+			[Label(Title,Tint==Next?Ink:Text,Tint==Live?16:10)];
+	}
+
+	// Discovery lives only as long as the menu. An offline selection stays in the
+	// show until the operator explicitly removes it, so its input ID survives.
+	class SExternalPicker final : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SExternalPicker) {}
+			SLATE_ARGUMENT(ATSAVVideoSwitcher*, Router)
+			SLATE_ARGUMENT(TFunction<void(FString,FGuid)>, Change)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& Args)
+		{
+			Device=Args._Router;
+			Change=Args._Change;
+			ChildSlot[SNew(SBox).WidthOverride(438)
+				[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Ink).Padding(14)
+					[SNew(SVerticalBox)
+						+SVerticalBox::Slot().AutoHeight()[Label(TEXT("External sources"),Text,14)]
+						+SVerticalBox::Slot().AutoHeight().Padding(0,8,0,4)
+							[SNew(SEditableTextBox).Padding(7).HintText(FText::FromString(TEXT("Find a sender")))
+								.OnTextChanged_Lambda([this](const FText& Value){Filter=Value.ToString();Rebuild();})]
+						+SVerticalBox::Slot().AutoHeight()[SNew(SBox).MaxDesiredHeight(330)[SAssignNew(List,SScrollBox)]]
+						+SVerticalBox::Slot().AutoHeight().Padding(0,10,0,0)
+							[Label(TEXT("Refreshes every second. Unpatch a routed input before removing it."),Muted,9)]
+					]]];
+			Scan(true);
+			RegisterActiveTimer(1.f,FWidgetActiveTimerDelegate::CreateSP(this,&SExternalPicker::Poll));
+		}
+	private:
+		TWeakObjectPtr<ATSAVVideoSwitcher> Device;
+		TFunction<void(FString,FGuid)> Change;
+		TSharedPtr<SScrollBox> List;
+		FString Filter,NdiStatus,SpoutStatus;
+		TArray<FString> Ndi,Spout;
+		EActiveTimerReturnType Poll(double,float)
+		{
+			if (!Device.IsValid()) return EActiveTimerReturnType::Stop;
+			Scan(false);
+			return EActiveTimerReturnType::Continue;
+		}
+		void Scan(bool Force)
+		{
+			if (!Device.IsValid()) return;
+			TArray<FString> A,B;
+			FString C,D;
+			Device->ListExternalSources(A,B,C,D);
+			A.Sort();B.Sort();
+			if (!Force && A==Ndi && B==Spout && C==NdiStatus && D==SpoutStatus) return;
+			Ndi=MoveTemp(A);Spout=MoveTemp(B);NdiStatus=C;SpoutStatus=D;
+			Rebuild();
+		}
+		void Rebuild()
+		{
+			if (!List || !Device.IsValid()) return;
+			List->ClearChildren();
+			Group(TEXT("NDI  /  Network"),TEXT("ndi://"),Ndi,NdiStatus);
+			Group(TEXT("Spout  /  This PC"),TEXT("spout://"),Spout,SpoutStatus);
+		}
+		void Group(const FString& Title,const FString& Prefix,const TArray<FString>& Found,const FString& Status)
+		{
+			List->AddSlot().Padding(0,11,0,5)[Label(Title,Aux)];
+			TArray<FString> Names=Found;
+			TMap<FString,FGuid> Added;
+			for (const auto& Input:Device->Inputs)
+				if (Input.Kind==ETSAVVideoInputKind::StreamUrl && Input.StreamUrl.StartsWith(Prefix))
+				{
+					const auto Name=Input.StreamUrl.Mid(Prefix.Len());
+					Added.Add(Name,Input.InputId);
+					Names.AddUnique(Name);
+				}
+			if (Found.IsEmpty()) List->AddSlot().Padding(0,2,0,5)
+				[SNew(STextBlock).AutoWrapText(true).Font(Font(10)).ColorAndOpacity(Muted)
+					.Text(FText::FromString(Status.IsEmpty()?FString(TEXT("Looking for senders...")):Status))];
+			bool Visible=false;
+			for (const auto& Name:Names)
+			{
+				if (!Filter.IsEmpty() && !Name.Contains(Filter)) continue;
+				Visible=true;
+				const FGuid Id=Added.FindRef(Name);
+				const bool OnBus=Id.IsValid() && Device->Buses.ContainsByPredicate([Id](const FTSAVVideoBus& Bus){return Bus.SelectedInputId==Id;});
+				const auto Action=Button(OnBus?TEXT("Routed"):Id.IsValid()?TEXT("Remove"):TEXT("+ Add"),
+					[Weak=SharedThis(this).ToWeakPtr(),Url=Prefix+Name,Id]{
+						if (auto Self=Weak.Pin()) { Self->Change(Url,Id);Self->Rebuild(); }
+					},Id.IsValid()?Key:Aux);
+				Action->SetEnabled(!OnBus && Editable(Device.Get()));
+				List->AddSlot().Padding(0,2,4,2)
+					[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Card).Padding(6,3)
+						[SNew(SHorizontalBox)
+							+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(3,0,4,0)[Label(Name,Text,10)]
+							+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,10,0)
+								[Found.Contains(Name)?Label(TEXT("Live"),Next,9):Label(TEXT("Offline"),Muted,9)]
+							+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(84)[Action]]]];
+			}
+			if (!Names.IsEmpty() && !Visible) List->AddSlot()[Label(TEXT("No matching senders"),Muted,10)];
+		}
+	};
+
 	class SPanel final : public SCompoundWidget
 	{
 	public:
@@ -152,6 +257,7 @@ namespace TSAVSwitch
 		{
 			Owner = Args._Owner;
 			Router = Owner->Router;
+			if (Owner->Selection) Owner->Selection->Switcher=SharedThis(this);
 			History = Owner->GetGameInstance()->GetSubsystem<UTSAVCommandSubsystem>();
 			auto Root = SNew(SVerticalBox);
 			auto CutButton = Button(TEXT("CUT"),[this] {
@@ -164,8 +270,12 @@ namespace TSAVSwitch
 				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 					[Label(NameOf(Router.Get()), Text, 18)]
 				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
+					[Button(TEXT("Camera control"),[this]{
+						if (Owner.IsValid() && Owner->Main.IsValid()) Owner->Main->OpenVideoPanel(Router.Get(),ETSAVMenuAction::CameraControl);
+					})]
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
 					[Button(TEXT("Multiview"),[this]{
-						if (Owner.IsValid() && Owner->Main.IsValid()) Owner->Main->OpenVideoPanel(Router.Get(),true);
+						if (Owner.IsValid() && Owner->Main.IsValid()) Owner->Main->OpenVideoPanel(Router.Get(),ETSAVMenuAction::Multiview);
 					},Aux)]
 				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
 					[Button(TEXT("Load still..."),[this]{LoadStill();})]
@@ -214,12 +324,22 @@ namespace TSAVSwitch
 					Message.IsEmpty() ? TEXT("Choose a bus beside each screen, then press the same key beside an input. CUT swaps PVW and PGM. AUX stays independent.") : Message);})];
 			Patch->AddSlot().AutoHeight()
 			[SNew(SHorizontalBox)
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,9,0)
+					[SNew(SComboButton).ButtonStyle(TSAVDialog::ButtonStyle()).ButtonColorAndOpacity(Key)
+						.ContentPadding(FMargin(11,7)).VAlign(VAlign_Center)
+						.ToolTipText(FText::FromString(TEXT("Choose NDI network senders or Spout senders running on this PC.")))
+						.OnGetMenuContent_Lambda([this]{
+							TWeakPtr<SPanel> Weak=SharedThis(this);
+							return SNew(SExternalPicker).Router(Router.Get()).Change([Weak](FString Url,FGuid Id){
+								if (auto Panel=Weak.Pin()) Panel->External(Url,Id);
+							});
+						}).ButtonContent()[Label(TEXT("External sources"),Text,11)]]
 				+SHorizontalBox::Slot().FillWidth(.27f).Padding(0,0,6,0)
 					[SAssignNew(SourceName,SEditableTextBox).Padding(9).HintText(FText::FromString(TEXT("Input name")))]
 				+SHorizontalBox::Slot().FillWidth(.73f).Padding(0,0,8,0)
-					[SAssignNew(Address,SEditableTextBox).Padding(9).HintText(FText::FromString(TEXT("Stream URL or NDI sender name")))]
+					[SAssignNew(Address,SEditableTextBox).Padding(9).HintText(FText::FromString(TEXT("Stream URL, ndi://name or spout://name")))]
 				+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Add input"),[this]{AddStream();},Next)]];
-			Root->AddSlot().FillHeight(1)[SAssignNew(CameraDesk,SCameraDesk).Owner(Owner.Get())[Patch]];
+			Root->AddSlot().FillHeight(1)[Patch];
 			ChildSlot[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Ink).Padding(0)
 				[SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 					[SNew(SBox).WidthOverride(990).HeightOverride(722)
@@ -238,7 +358,6 @@ namespace TSAVSwitch
 		TWeakObjectPtr<UTSAVCommandSubsystem> History;
 		TSharedPtr<SScrollBox> Inputs, Outputs;
 		TSharedPtr<SHorizontalBox> CameraKeys;
-		TSharedPtr<SCameraDesk> CameraDesk;
 		TSharedPtr<SEditableTextBox> SourceName, Address;
 		FString Message;
 		uint32 ListHash = 0;
@@ -286,13 +405,6 @@ namespace TSAVSwitch
 		{
 			return Router.IsValid() && Editable(Router.Get()) && Router->GetBusInputId(Buses[0]).IsValid()
 				&& Router->GetBusInputId(Buses[0]) != Router->GetBusInputId(Buses[1]);
-		}
-		TSharedRef<SButton> Button(const TCHAR* Title, TFunction<void()> Fn, FLinearColor Tint=Key)
-		{
-			return SNew(SButton).ButtonStyle(TSAVDialog::ButtonStyle()).ButtonColorAndOpacity(Tint)
-				.ContentPadding(FMargin(13,8)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-				.OnClicked_Lambda([Fn=MoveTemp(Fn)]{Fn();return FReply::Handled();})
-				[Label(Title,Tint==Next?Ink:Text,Tint==Live?16:10)];
 		}
 		TSharedRef<SWidget> Monitor(int32 Index)
 		{
@@ -389,10 +501,24 @@ namespace TSAVSwitch
 				Message=TEXT("Still loaded. Press its AUX 1 key for the default backdrop. Keep the image in place when reopening the show.");
 			});
 		}
+		void External(const FString& Url,FGuid Id)
+		{
+			Edit(Id.IsValid()?TEXT("Remove external input"):TEXT("Add external input"),[&](ATSAVVideoSwitcher* R){
+				if (Id.IsValid())
+				{
+					if (R->Buses.ContainsByPredicate([Id](const FTSAVVideoBus& Bus){return Bus.SelectedInputId==Id;}))
+					{ Message=TEXT("Choose another input for this bus first."); return; }
+					R->RemoveInput(Id);
+				}
+				else if (!R->AddExternalInput(Url).IsValid()) {Message=TEXT("Unable to add this sender.");return;}
+				Refresh(true);
+				if (!Id.IsValid()) Inputs->ScrollToEnd();
+			});
+		}
 		void AddStream()
 		{
 			const FString Url = Address->GetText().ToString().TrimStartAndEnd();
-			if (Url.IsEmpty()) { Message=TEXT("Enter a stream URL or NDI sender name."); return; }
+			if (Url.IsEmpty()) { Message=TEXT("Enter a stream URL or choose External sources."); return; }
 			Edit(TEXT("Add video input"),[this,&Url](ATSAVVideoSwitcher* R)
 			{
 				if (R->AddStreamInput(SourceName->GetText(),Url).IsValid())
@@ -419,7 +545,6 @@ namespace TSAVSwitch
 		{
 			Edit(TEXT("Route video input"),[this,Bus,Input](ATSAVVideoSwitcher* R) {
 				if (!R->SetBusInput(Bus,Input)) Message=TEXT("Input unavailable. Refresh inputs to find active sources.");
-				else if (Bus==Buses[0] && CameraDesk) CameraDesk->Cue(Input);
 			});
 		}
 		// Keep all twelve camera choices visible above the scrolling patch list.
@@ -490,6 +615,14 @@ namespace TSAVSwitch
 			auto Line = SNew(SHorizontalBox);
 			auto Name=SNew(SVerticalBox);
 			Name->AddSlot().AutoHeight()[Label(Title,Text,10)];
+			if (Input.IsValid() && Router.IsValid() && Router->Inputs.ContainsByPredicate([Input](const FTSAVVideoInput& Source){
+				return Source.InputId==Input && Source.Kind==ETSAVVideoInputKind::StreamUrl &&
+					(Source.StreamUrl.StartsWith(TEXT("ndi://")) || Source.StreamUrl.StartsWith(TEXT("spout://")));
+			}))
+				Name->AddSlot().AutoHeight()[SNew(STextBlock).Font(Font(9)).ColorAndOpacity(Aux)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis).Text_Lambda([this,Input]{
+						return Router.IsValid()?FText::FromString(Router->GetExternalStatus(Input)):FText::GetEmpty();
+					})];
 			if (Target.IsValid())
 			{
 				Name->AddSlot().AutoHeight().Padding(0,1,0,0)
@@ -613,6 +746,29 @@ void FTSAVCameraSelection::Select(FGuid Id)
 	else Input=Id;
 }
 
+TSharedRef<SWidget> UTSAVCameraControlWidget::RebuildWidget()
+{
+	using namespace TSAVSwitch;
+	if (!Router.IsValid() || !Selection) return SNullWidget::NullWidget;
+	const TWeakObjectPtr<UTSAVCameraControlWidget> Weak=this;
+	auto Open=[Weak](ETSAVMenuAction Page){
+		if (Weak.IsValid() && Weak->Main.IsValid()) Weak->Main->OpenVideoPanel(Weak->Router.Get(),Page);
+	};
+	return SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Ink).Padding(14)
+		[SNew(SVerticalBox)
+			+SVerticalBox::Slot().AutoHeight()
+			[SNew(SHorizontalBox)
+				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Label(TEXT("Camera control"),Text,17)]
+				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(14,0)[Label(NameOf(Router.Get()),Muted,11)]
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
+					[Button(TEXT("Multiview"),[Open]{Open(ETSAVMenuAction::Multiview);},Aux)]
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
+					[Button(TEXT("Video switcher"),[Open]{Open(ETSAVMenuAction::SelectSwitcher);})]
+				+SHorizontalBox::Slot().AutoWidth()
+					[Button(TEXT("Close"),[Weak]{if (Weak.IsValid()) Weak->RemoveFromParent();})]]
+			+SVerticalBox::Slot().FillHeight(1)[SNew(SCameraDesk).Owner(this)]];
+}
+
 void UTSAVMultiviewWidget::ReleaseFeeds()
 {
 	if (auto Grid=View.Pin())
@@ -656,7 +812,7 @@ TSharedRef<SWidget> UTSAVMultiviewWidget::RebuildWidget()
 		const auto Program=Router->GetBusInputId(TEXT("Program"));
 		const auto Initial=Choice->Input;
 		// Exercise both tools together without opening a second window.
-		auto* TestDesk=CreateWidget<UTSAVSwitcherWidget>(GetOwningPlayer());
+		auto* TestDesk=CreateWidget<UTSAVCameraControlWidget>(GetOwningPlayer());
 		TestDesk->Router=Router;
 		TestDesk->Selection=Choice;
 		const auto DeskWidget=TestDesk->TakeWidget();
@@ -694,7 +850,11 @@ TSharedRef<SWidget> UTSAVMultiviewWidget::RebuildWidget()
 			[SNew(SHorizontalBox)
 				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Label(TEXT("Multiview"),Text,17)]
 				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(14,0)
-					[Label(NameOf(Router.Get()),Muted,11)]
+					[SNew(STextBlock).Font(Font(11,true)).ColorAndOpacity(Muted).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						.Text_Lambda([Choice,Device]{
+							const auto Desk=Choice->Desk.Pin();
+							return Desk && Desk->IsControlling()?Desk->SensitivityLabel():FText::FromString(NameOf(Device.Get()));
+						})]
 				+SHorizontalBox::Slot().AutoWidth()
 					[SNew(SBox).Padding(FMargin(0,0,8,0)).Visibility_Lambda([Recording]{
 						return Recording()?EVisibility::Visible:EVisibility::Collapsed;
@@ -702,8 +862,12 @@ TSharedRef<SWidget> UTSAVMultiviewWidget::RebuildWidget()
 						if (auto Desk=Choice->Desk.Pin()) Desk->KeepMove();
 					})]]
 				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
+					[ActionButton(TEXT("Camera control"),[Weak]{
+						if (Weak.IsValid() && Weak->Main.IsValid()) Weak->Main->OpenVideoPanel(Weak->Router.Get(),ETSAVMenuAction::CameraControl);
+					})]
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
 					[ActionButton(TEXT("Video switcher"),[Weak]{
-						if (Weak.IsValid() && Weak->Main.IsValid()) Weak->Main->OpenVideoPanel(Weak->Router.Get(),false);
+						if (Weak.IsValid() && Weak->Main.IsValid()) Weak->Main->OpenVideoPanel(Weak->Router.Get(),ETSAVMenuAction::SelectSwitcher);
 					})]
 				+SHorizontalBox::Slot().AutoWidth()
 					[ActionButton(TEXT("Close"),[Weak]{

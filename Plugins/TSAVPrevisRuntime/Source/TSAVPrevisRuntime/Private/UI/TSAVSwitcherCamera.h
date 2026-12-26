@@ -3,6 +3,8 @@
 
 #include "CoreMinimal.h"
 #include "Interaction/TSAVBlockingPad.h"
+#include "Interaction/TSAVCameraPreferences.h"
+#include "Timeline/TSAVTimeline.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ATSAVCameraActor;
@@ -10,7 +12,8 @@ class ATSAVVideoSwitcher;
 class FSlateApplication;
 class SWindow;
 class UTSAVCommandSubsystem;
-class UTSAVSwitcherWidget;
+class UTSAVCameraControlWidget;
+class UTSAVMainWidget;
 class UTSAVTimeline;
 struct FTSAVCameraSelection;
 
@@ -20,16 +23,15 @@ namespace TSAVSwitch
 	{
 	public:
 		SLATE_BEGIN_ARGS(SCameraDesk) {}
-			SLATE_ARGUMENT(UTSAVSwitcherWidget*, Owner)
-			SLATE_DEFAULT_SLOT(FArguments, Routing)
+			SLATE_ARGUMENT(UTSAVCameraControlWidget*, Owner)
 		SLATE_END_ARGS()
 		void Construct(const FArguments& Args);
 		virtual ~SCameraDesk() override;
-		void Cue(FGuid Input);
 		void SelectInput(FGuid Input);
 		FGuid SelectedInput() const {return InputId;}
 		bool IsControlling() const {return bOperating && !bSuspended;}
 		bool IsTaking() const {return bTake;}
+		FText SensitivityLabel() const;
 		void KeepMove() {if (bTake) EndTake(true);}
 #if !UE_BUILD_SHIPPING
 		void VerifyMultiviewControl();
@@ -39,12 +41,20 @@ namespace TSAVSwitch
 	private:
 		struct FPadGuard;
 		TSharedPtr<FTSAVCameraSelection> CameraSelection;
+		TWeakObjectPtr<UTSAVMainWidget> Main;
 		TWeakObjectPtr<ATSAVVideoSwitcher> Router;
 		TWeakObjectPtr<UTSAVTimeline> Show;
 		TWeakObjectPtr<UTSAVCommandSubsystem> History;
 		TWeakObjectPtr<ATSAVCameraActor> Target;
 		TSharedPtr<FPadGuard> Guard;
 		FTSAVBlockingPad Pad;
+		FTSAVCameraPreferences::EAxis LastAxis=FTSAVCameraPreferences::EAxis::Pan;
+		FTSAVCameraKey Remainder;
+		bool bRemainder=false;
+		double NextSpeedStep=0;
+		bool bPendingSpeed=false;
+		void AdjustSpeed(int32 Direction);
+		void FlushSpeed();
 		FString Before;
 		FString Feedback;
 		double NextCheck=0;
@@ -81,5 +91,6 @@ namespace TSAVSwitch
 		TSharedRef<SWidget> Choices();
 		TSharedRef<SWidget> Strip();
 		TSharedRef<SWidget> Monitor();
+		TSharedRef<SWidget> Sensitivity();
 	};
 }

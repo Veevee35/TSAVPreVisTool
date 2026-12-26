@@ -151,9 +151,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Event Production Planner|LED|Canvas")
 	FIntPoint GetSurfaceResolutionPixels() const;
 
-	/** True when the full surface rectangle is inside the configured canvas. */
+	/** True when every active video region is inside the configured canvas. */
 	UFUNCTION(BlueprintPure, Category = "Event Production Planner|LED|Canvas")
-	bool IsCanvasMappingValid() const;
+	virtual bool IsCanvasMappingValid() const;
 
 protected:
 	virtual void BeginPlay() override;

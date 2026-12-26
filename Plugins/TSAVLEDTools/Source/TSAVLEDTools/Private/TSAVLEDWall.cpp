@@ -968,6 +968,28 @@ FTSAVLEDPanelBend FTSAVLEDShape::GetEffectiveBend(int32 Column, int32 Row) const
 	return Bend;
 }
 
+bool FTSAVLEDShape::PixelMapFits(int32 W,int32 H,FIntPoint Pixels,FIntPoint Canvas,FIntPoint Origin,
+	const TArray<FIntPoint>& Offsets,const TArray<ETSAVLEDPanelEdgeStyle>& Styles)
+{
+	if (W<1 || W>64 || H<1 || H>64 || Pixels.X<1 || Pixels.Y<1 || Origin.X<0 || Origin.Y<0 ||
+		Canvas.X<1 || Canvas.Y<1) return false;
+	if (Offsets.IsEmpty()) return int64(Origin.X)+int64(W)*Pixels.X<=Canvas.X && int64(Origin.Y)+int64(H)*Pixels.Y<=Canvas.Y;
+	if (Offsets.Num()!=W*H) return false;
+	for (int32 I=0; I<Offsets.Num(); ++I)
+	{
+		if (Styles.IsValidIndex(I) && Styles[I]==ETSAVLEDPanelEdgeStyle::Disabled) continue;
+		const int64 X=int64(Origin.X)+Offsets[I].X, Y=int64(Origin.Y)+Offsets[I].Y;
+		if (X<0 || Y<0 || X+Pixels.X>Canvas.X || Y+Pixels.Y>Canvas.Y) return false;
+	}
+	return true;
+}
+
+bool ATSAVLEDWall::IsCanvasMappingValid() const
+{
+	return !bUseCanvasMapping || FTSAVLEDShape::PixelMapFits(Columns,Rows,GetEffectivePanelResolution(),
+		CanvasResolution,CanvasPosition,CabinetPixelOffsets,PanelEdgeStyles);
+}
+
 void FTSAVLEDShape::ReadShape(const ATSAVLEDWall& Wall)
 {
 	Columns = Wall.Columns;
@@ -987,6 +1009,8 @@ void FTSAVLEDShape::ReadShape(const ATSAVLEDWall& Wall)
 	PanelEdgeStyles = Wall.PanelEdgeStyles;
 	StylesBeforeBlank = Wall.StylesBeforeBlank;
 	PanelBends = Wall.PanelBends;
+	CabinetPixelOffsets = Wall.CabinetPixelOffsets;
+	CabinetDataLinks = Wall.CabinetDataLinks;
 	bAudienceOrder = Wall.bAudienceOrder;
 }
 
@@ -1013,6 +1037,8 @@ void FTSAVLEDShape::ApplyShape(ATSAVLEDWall& Wall) const
 	Wall.PanelEdgeStyles = PanelEdgeStyles;
 	Wall.StylesBeforeBlank = StylesBeforeBlank;
 	Wall.PanelBends = PanelBends;
+	Wall.CabinetPixelOffsets = CabinetPixelOffsets;
+	Wall.CabinetDataLinks = CabinetDataLinks;
 	Wall.bAudienceOrder = bAudienceOrder;
 	// Empty curve values in legacy layouts have a special 30-degree fallback.
 	// A new draft uses zero for any unfilled half, just like the plan trace.
@@ -1177,6 +1203,20 @@ FString ATSAVLEDWall::CaptureTSAVState() const
 	Root->SetBoolField(TEXT("showPanelSeams"), bShowPanelSeams);
 	Root->SetNumberField(TEXT("roundEdgeRadiusMeters"), RoundEdgeRadiusMeters);
 	Root->SetNumberField(TEXT("linkPattern"), static_cast<uint8>(LinkPattern));
+	auto WritePairs=[&](const TCHAR* Name,const TArray<FIntPoint>& Values)
+	{
+		if (Values.IsEmpty()) return;
+		TArray<TSharedPtr<FJsonValue>> Pairs;
+		Pairs.Reserve(Values.Num()*2);
+		for (const FIntPoint& Value : Values)
+		{
+			Pairs.Add(MakeShared<FJsonValueNumber>(Value.X));
+			Pairs.Add(MakeShared<FJsonValueNumber>(Value.Y));
+		}
+		Root->SetArrayField(Name,Pairs);
+	};
+	WritePairs(TEXT("cabinetPixelOffsets"),CabinetPixelOffsets);
+	WritePairs(TEXT("cabinetDataLinks"),CabinetDataLinks);
 
 	auto AddFloatArray = [&Root](const TCHAR* Name, const TArray<float>& Values)
 	{
@@ -1254,6 +1294,8 @@ bool ATSAVLEDWall::RestoreTSAVState(const FString& State)
 	bFlown = false;
 	if (!bUseFantekTowers) Root->TryGetBoolField(TEXT("flownSupport"), bFlown);
 	// A legacy or unedited wall loaded over a custom one inherits only its shared grid.
+	CabinetPixelOffsets.Reset();
+	CabinetDataLinks.Reset();
 	PanelBends.Reset();
 	StylesBeforeBlank.Reset();
 	bAudienceOrder = false;
@@ -1296,6 +1338,22 @@ bool ATSAVLEDWall::RestoreTSAVState(const FString& State)
 	int32 LinkValue = static_cast<int32>(LinkPattern);
 	ReadInt(TEXT("linkPattern"), LinkValue);
 	LinkPattern = static_cast<ETSAVLEDLinkPattern>(FMath::Clamp(LinkValue, 0, 1));
+	auto ReadPairs=[&](const TCHAR* Name,TArray<FIntPoint>& Values)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Pairs=nullptr;
+		if (!Root->HasField(Name)) return true;
+		if (!Root->TryGetArrayField(Name,Pairs) || !Pairs || Columns<1 || Columns>64 || Rows<1 || Rows>64 ||
+			Pairs->Num()!=2*Columns*Rows) return false;
+		for (int32 I=0; I<Pairs->Num(); I+=2)
+		{
+			FIntPoint Value;
+			if (!(*Pairs)[I]->TryGetNumber(Value.X) || !(*Pairs)[I+1]->TryGetNumber(Value.Y)) return false;
+			Values.Add(Value);
+		}
+		return true;
+	};
+	if (!ReadPairs(TEXT("cabinetPixelOffsets"),CabinetPixelOffsets) ||
+		!ReadPairs(TEXT("cabinetDataLinks"),CabinetDataLinks)) return false;
 
 	auto ReadFloatArray = [&Root](const TCHAR* Name, TArray<float>& Values)
 	{
@@ -1809,6 +1867,8 @@ void ATSAVLEDWall::UpdateGeometry()
 	Grid.BuildGrid();
 
 	FMeshBuffers DisplayMesh(bAudienceOrder);
+	const FIntPoint PixelSize=GetEffectivePanelResolution();
+	const bool bMapped=bUseCanvasMapping && CabinetPixelOffsets.Num()==Columns*Rows;
 	FMeshBuffers FrameMesh(bAudienceOrder);
 	auto* Bases = GroundRails();
 	TArray<FTransform> Rails;
@@ -1886,8 +1946,18 @@ void ATSAVLEDWall::UpdateGeometry()
 			const TArray<FVector2D> Polygon = MakePanelPolygon(GetPanelEdgeStyle(Column, Row), EffectivePanelWidth, EffectivePanelHeight, RoundEdgeRadiusMeters);
 			if (Row == BaseRow)
 				AddRail(Grid, Sample, Column, Row, Polygon, Rails);
+			const int32 FirstUV=DisplayMesh.UVs.Num();
 			AppendFrontFace(DisplayMesh, Polygon, TopLeft, TopRight, BottomRight, BottomLeft, Column, Row, Columns, Rows,
 				bHasInternalArc, Sample.AngleA, Sample.AngleB, 1., 1., EffectivePanelWidth, Sample.CurveStartHorizontal);
+			if (bMapped)
+			{
+				// Preserve the cabinet's local direction and curved subdivisions. The material
+				// still applies the canvas origin and samples the center of each LED pixel.
+				const FIntPoint Source=CabinetPixelOffsets[Row*Columns+Column];
+				const FVector2D Shift((double(Source.X)/PixelSize.X-(bAudienceOrder?Column:Columns-1-Column))/Columns,
+					(double(Source.Y)/PixelSize.Y-Row)/Rows);
+				for (int32 I=FirstUV; I<DisplayMesh.UVs.Num(); ++I) DisplayMesh.UVs[I]+=Shift;
+			}
 			if (bHasInternalArc)
 			{
 				AppendCurvedCabinetBody(FrameMesh, Polygon, GetSurfaceFrame, 0.2f, EffectiveDepth, EffectivePanelWidth, EffectivePanelHeight);
@@ -2019,7 +2089,9 @@ void ATSAVLEDWall::UpdatePanelLinks(const TArray<FVector2f>& PanelAngles, const 
 			Link.CircuitNumber = 1 + (Link.LinkIndex - 1) / PanelsPerCircuit;
 			Link.PanelWatts = PanelWatts;
 			Link.GridPosition = FIntPoint(Column, Row);
-			Link.CanvasPixelPosition = CanvasPosition + FIntPoint(Column * PanelResolution.X, Row * PanelResolution.Y);
+			const FIntPoint Origin=bUseCanvasMapping && CabinetPixelOffsets.Num()==Columns*Rows
+				? CabinetPixelOffsets[Row*Columns+Column] : FIntPoint((bAudienceOrder?Column:Columns-1-Column)*PanelResolution.X,Row*PanelResolution.Y);
+			Link.CanvasPixelPosition = CanvasPosition + Origin;
 			Link.CabinetResolution = PanelResolution;
 			// Reuse the angles already evaluated for the mesh. Large grids used
 			// to reconstruct both entire paths for each active cabinet.

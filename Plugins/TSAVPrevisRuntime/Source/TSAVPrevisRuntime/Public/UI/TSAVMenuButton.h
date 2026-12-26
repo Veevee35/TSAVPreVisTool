@@ -102,6 +102,7 @@ enum class ETSAVMenuAction : uint8
 	OpenTimeline,
 	Settings,
 	Multiview,
+	CameraControl,
 
 };
 

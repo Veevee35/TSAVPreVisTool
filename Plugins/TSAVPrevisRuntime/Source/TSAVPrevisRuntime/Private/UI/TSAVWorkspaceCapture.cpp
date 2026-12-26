@@ -2,6 +2,10 @@
 // Reproducible standalone UI captures for the operator guide and layout review.
 #include "TSAVPrevisRuntime.h"
 #if !UE_BUILD_SHIPPING
+#include "UI/TSAVPanelConnections.h"
+#include "UI/TSAVPixelMap.h"
+#include "Scene/TSAVEventBuilder.h"
+#include "Cable/TSAVCabinetPatch.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/NativeWidgetHost.h"
@@ -186,7 +190,37 @@ namespace TSAVWorkspaceCapture
 					if(Widgets.Num())
 					{
 						auto* Main=CastChecked<UTSAVMainWidget>(Widgets[0]);
-						if(bGrid)
+						if (FParse::Param(FCommandLine::Get(),TEXT("TSAVPortQA")) || FParse::Param(FCommandLine::Get(),TEXT("TSAVPixelsQA")))
+						{
+							FTSAVSideMap Source;
+							Source.bMapped=true;
+							auto Spec=Source.Draft(8,5,192,192);
+							Spec.CabinetDataLinks.Init(FIntPoint::ZeroValue,40);
+							for (int32 X=0;X<8;++X)
+							{
+								Spec.CabinetDataLinks[7-X]={1,X+1};
+								Spec.CabinetDataLinks[8+X]={1,X+9};
+							}
+							Spec.CanvasPosition=FIntPoint(192,60);
+							Source.Read(Spec);
+							auto Copy=Source.Draft(8,5,192,192);
+							TArray<TSAVCabinetPatch::FStep> Plan;
+							const auto& Model=TSAVNovaStar::Processors[0];
+							const auto Result=TSAVCabinetPatch::Plan(Model,Model.PixelsPerPort,192*192,Copy.CabinetDataLinks,Plan);
+							if (!Result.IsEmpty() || Plan.Num()!=40 || Plan[0].Index!=7 || Plan[15].Index!=15 || Plan[16].Port!=2 ||
+								Copy.CanvasPosition!=Spec.CanvasPosition || Copy.CanvasResolution!=Spec.CanvasResolution ||
+								TSAVCabinetPatch::Plan(Model,100000,192*192,Copy.CabinetDataLinks,Plan).IsEmpty())
+							{
+								UE_LOG(LogTSAVPrevisRuntime,Error,TEXT("TSAV_PORT_PATCH_FAIL"));
+								FPlatformMisc::RequestExit(false);
+								return false;
+							}
+							UE_LOG(LogTSAVPrevisRuntime,Display,TEXT("TSAV_PORT_PATCH_PASS explicit=16 auto=24 capacity=1"));
+							if (FParse::Param(FCommandLine::Get(),TEXT("TSAVPortQA")))
+								FTSAVPanelConnections::Open(World,Copy,[](const FTSAVBackdropSpec&){});
+							else FTSAVPixelMap::Open(World,Copy,[](const FTSAVBackdropSpec&){});
+						}
+						else if(bGrid)
 						{
 							TActorIterator<ATSAVVideoSwitcher> Router(World);
 							if(!Router || !Router->ValidateMultiviewOrderOffline())
@@ -197,6 +231,7 @@ namespace TSAVWorkspaceCapture
 							}
 							Main->CaptureMultiview();
 						}
+						else if(FParse::Param(FCommandLine::Get(),TEXT("TSAVCameraControlQA"))) Main->CaptureCameraControl();
 						else Main->CaptureVideoSwitcher();
 					}
 				}

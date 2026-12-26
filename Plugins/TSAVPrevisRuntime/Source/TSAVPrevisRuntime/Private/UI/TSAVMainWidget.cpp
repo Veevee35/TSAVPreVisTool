@@ -844,6 +844,7 @@ void UTSAVMainWidget::ToggleMenu(const ETSAVTopMenu Menu, const float LeftPositi
 	case ETSAVTopMenu::Video:
 		AddMenuEntry(FText::FromString(TEXT("Video switcher  /  Inputs and outputs")),ETSAVMenuAction::SelectSwitcher);
 		AddMenuEntry(FText::FromString(TEXT("Multiview  /  Camera feeds")),ETSAVMenuAction::Multiview);
+		AddMenuEntry(FText::FromString(TEXT("Camera control  /  Record moves")),ETSAVMenuAction::CameraControl);
 		AddMenuEntry(FText::FromString(TEXT("Show timeline")),ETSAVMenuAction::OpenTimeline);
 		AddMenuEntry(FText::FromString(TEXT("Screen and projector")),ETSAVMenuAction::ProjectionTool);
 		AddMenuEntry(NSLOCTEXT("TSAVPreVis", "MenuVideoSwitcher", "Add Video Switcher"), ETSAVMenuAction::AddVideoSwitcher);
@@ -1535,6 +1536,7 @@ void UTSAVMainWidget::ExecuteMenuAction(const ETSAVMenuAction Action)
 		break;
 	case ETSAVMenuAction::SelectSwitcher:
 	case ETSAVMenuAction::Multiview:
+	case ETSAVMenuAction::CameraControl:
 	case ETSAVMenuAction::AddVideoSwitcher:
 	{
 		SetAppMode(ETSAVAppMode::Video);
@@ -1548,7 +1550,7 @@ void UTSAVMainWidget::ExecuteMenuAction(const ETSAVMenuAction Action)
 			Router = Cast<ATSAVVideoSwitcher>(SpawnAndSelect(ATSAVVideoSwitcher::StaticClass(), Placement,
 				NSLOCTEXT("TSAVPreVis", "NewVideoSwitcher", "Video Switcher"), ETSAVObjectType::Video));
 		}
-		OpenVideoPanel(Router,Action==ETSAVMenuAction::Multiview);
+		OpenVideoPanel(Router,Action);
 		break;
 	}
 	case ETSAVMenuAction::AddCamera:
@@ -2745,7 +2747,7 @@ bool UTSAVMainWidget::IsModalOpen() const
 		OpenMenu!=ETSAVTopMenu::None || UTSAVProjectBrowserWidget::IsOpen(GetOwningPlayer());
 }
 
-void UTSAVMainWidget::OpenVideoPanel(ATSAVVideoSwitcher* Router,bool bMultiview)
+void UTSAVMainWidget::OpenVideoPanel(ATSAVVideoSwitcher* Router,ETSAVMenuAction Page)
 {
 	if (!IsValid(Router) || IsSettingsOpen()) return;
 	for (auto It=VideoSelections.CreateIterator();It;++It)
@@ -2761,11 +2763,12 @@ void UTSAVMainWidget::OpenVideoPanel(ATSAVVideoSwitcher* Router,bool bMultiview)
 		// In a single viewport replace the current video page. Workbench
 		// windows retain each page in its own detachable tab.
 		if (auto* Old=CurrentTool.Get(); Old && Old->IsInViewport() &&
-			(Old->IsA<UTSAVSwitcherWidget>() || Old->IsA<UTSAVMultiviewWidget>()))
+			(Old->IsA<UTSAVSwitcherWidget>() || Old->IsA<UTSAVMultiviewWidget>() || Old->IsA<UTSAVCameraControlWidget>()))
 			Old->RemoveFromParent();
 		OpenTool(Panel);
 	};
-	if (bMultiview) Open(CreateWidget<UTSAVMultiviewWidget>(GetOwningPlayer()));
+	if (Page==ETSAVMenuAction::Multiview) Open(CreateWidget<UTSAVMultiviewWidget>(GetOwningPlayer()));
+	else if (Page==ETSAVMenuAction::CameraControl) Open(CreateWidget<UTSAVCameraControlWidget>(GetOwningPlayer()));
 	else Open(CreateWidget<UTSAVSwitcherWidget>(GetOwningPlayer()));
 }
 
@@ -2974,6 +2977,7 @@ void UTSAVMainWidget::AddQuickTools(UVerticalBox* Parent)
 	Console(TEXT("Light console"),ETSAVMenuAction::OpenLightConsole);
 	Row(TEXT("Add light"),ETSAVMenuAction::AddDMXFixture,TEXT("Light show"),ETSAVMenuAction::OpenLightingShow);
 	Console(TEXT("Video switcher"),ETSAVMenuAction::SelectSwitcher);
+	Row(TEXT("Camera control"),ETSAVMenuAction::CameraControl,TEXT("Multiview"),ETSAVMenuAction::Multiview);
 	Console(TEXT("Timeline  /  Blocking"),ETSAVMenuAction::OpenTimeline);
 	Row(TEXT("LED wall"),ETSAVMenuAction::AddLEDWall,TEXT("Camera"),ETSAVMenuAction::AddCamera);
 	Row(TEXT("Audio"),ETSAVMenuAction::AudioTool,TEXT("Projection"),ETSAVMenuAction::ProjectionTool);

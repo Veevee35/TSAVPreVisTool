@@ -106,6 +106,7 @@ UTexture* ATSAVVideoSwitcher::SampleBusFeed(const TSharedPtr<FTSAVBusFeed>& Feed
 	}
 	Feed->ActiveSource = Source;
 	if (Texture) Status.Reset();
+	else if (!Source && SpoutReceivers.Contains(GetBusInputId(Bus))) Status = GetExternalStatus(GetBusInputId(Bus));
 	if (Decoder && !Decoder->IsPlaying())
 	{
 		if (Feed->bOpenFailed || Decoder->HasError()) Status = TEXT("Input unavailable");
@@ -212,7 +213,7 @@ void ATSAVVideoSwitcher::StartNDIProgram(const FString& Name)
 
 void ATSAVVideoSwitcher::StopNDIProgram()
 {
-	SetActorTickEnabled(false);
+	SetActorTickEnabled(!SpoutReceivers.IsEmpty());
 	if (NDIProgram && NDIProgram->Capture.IsValid()) NDIProgram->Capture->StopCapture(false);
 	NDIProgram.Reset();
 	NDIError.Reset();
@@ -221,6 +222,7 @@ void ATSAVVideoSwitcher::StopNDIProgram()
 void ATSAVVideoSwitcher::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickSpoutReceivers();
 	if (!NDIProgram) return;
 	const auto State = NDIProgram->Capture->GetState();
 	if ((State != EMediaCaptureState::Capturing && State != EMediaCaptureState::Preparing) ||
@@ -250,6 +252,10 @@ FString ATSAVVideoSwitcher::GetNDIProgramStatus() const
 bool ATSAVVideoSwitcher::ValidateNDIProgramOffline()
 {
 	if (!FApp::CanEverRender()) return true;
+	if (!ValidateExternalInputsOffline() || !ValidateSpoutReceiverOffline()) return false;
+	// Ask the installed media factory about NDI support without making a connection.
+	const bool bNDIReceiver=NewObject<UMediaPlayer>()->CanPlayUrl(TEXT("ndi://localhost (TSAV QA)"));
+	UE_LOG(LogTemp,Display,TEXT("TSAV_NDI_RECEIVE_SUPPORT available=%d opened=0"),bNDIReceiver);
 	if (NDIProgram) return false;
 	// Run the exact Program compositing path, including both cuts, but never
 	// call CaptureTextureRenderTarget2D. No network sender is advertised by QA.

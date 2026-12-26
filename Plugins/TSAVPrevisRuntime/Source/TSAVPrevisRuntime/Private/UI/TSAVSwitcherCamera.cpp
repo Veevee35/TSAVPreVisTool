@@ -22,20 +22,23 @@
 #include "TSAVMultiview.h"
 #include "TSAVVideoSwitcher.h"
 #include "UI/TSAVSwitcherWidget.h"
+#include "UI/TSAVMainWidget.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Video/TSAVCameraActor.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
-#if !UE_BUILD_SHIPPING
 #include "Components/SceneCaptureComponent2D.h"
+#if !UE_BUILD_SHIPPING
 #include "EngineUtils.h"
 #include "Scene/TSAVEventBuilder.h"
 #endif
@@ -59,16 +62,27 @@ namespace TSAVSwitch
 		static double Axis(double Value,double Dead)
 		{
 			const double Amount=FMath::Max(0.,FMath::Abs(Value)-Dead)/(1.-Dead);
-			return FMath::Sign(Value)*Amount*(.2+.8*Amount);
+			return FMath::Sign(Value)*Amount*(.08+.92*Amount*Amount);
 		}
 
 		static bool Drive(FTSAVCameraKey& Key,const FTSAVCameraPreferences& Pref,double Dt,
-			double RX,double RY,double LX,double LY,double LT,double RT)
+			double RX,double RY,double LX,double LY,double LT,double RT,FTSAVCameraPreferences::EAxis* Last=nullptr)
 		{
 			if (Pref.bSwapLeft) Swap(LX,LY);
 			const double Pan=Axis(RX,Pref.Dead), Tilt=Axis(RY,Pref.Dead), Zoom=Axis(LY,Pref.Dead), Iris=Axis(LX,Pref.Dead);
 			const double Focus=Axis(RT,.07)-Axis(LT,.07);
 			if (!(Pan || Tilt || Zoom || Iris || Focus)) return false;
+			if (Last)
+			{
+				// Track the strongest deliberate input, with a small hysteresis
+				// to keep diagonal stick travel from alternating between axes.
+				using AxisId=FTSAVCameraPreferences::EAxis;
+				const double Motion[]={Pan,Tilt,Zoom,Iris,Focus};
+				static_assert(UE_ARRAY_COUNT(Motion)==int32(AxisId::Count));
+				double Peak=FMath::Abs(Motion[int32(*Last)])*1.08;
+				for(int32 I=0;I<int32(AxisId::Count);++I)
+					if(FMath::Abs(Motion[I])>Peak){Peak=FMath::Abs(Motion[I]);*Last=AxisId(I);}
+			}
 			Key.Pan+=Pan*85.*Pref.Pan*Dt;
 			Key.Tilt+=Tilt*(Pref.bInvertTilt?-56.:56.)*Pref.Tilt*Dt;
 			Key.Focal*=FMath::Exp2(Zoom*1.5*Pref.Zoom*Dt);
@@ -138,7 +152,8 @@ namespace TSAVSwitch
 		double LastEvent=0;
 		bool bFocusPressed=false;
 		int32 CameraStep=0;
-		void Clear() {Axes.Reset();LastEvent=0;bFocusPressed=false;CameraStep=0;}
+		int32 SpeedStep=0;
+		void Clear() {Axes.Reset();LastEvent=0;bFocusPressed=false;CameraStep=SpeedStep=0;}
 		float Axis(const FKey& Input) const
 		{
 			// Slate normally repeats held axes. Expire each axis independently
@@ -165,6 +180,8 @@ namespace TSAVSwitch
 			if (!Desk || Desk->bSuspended || Desk->Pad.Connected() || FTSAVCameraPreferences::Get().Slot>=0 ||
 				App.AnyMenusVisible() || Event.IsRepeat() || (!Axes.IsEmpty() && Event.GetInputDeviceId()!=Device)) return true;
 			if (Event.GetKey()==EKeys::Gamepad_RightThumbstick && !Axes.IsEmpty()) bFocusPressed=true;
+			if (Event.GetKey()==EKeys::Gamepad_LeftShoulder) SpeedStep=-1;
+			if (Event.GetKey()==EKeys::Gamepad_RightShoulder) SpeedStep=1;
 			// A Slate-only pad can send the first button before any stick event.
 			if (!Desk->bTake)
 			{
@@ -200,6 +217,7 @@ namespace TSAVSwitch
 	void SCameraDesk::Construct(const FArguments& Args)
 	{
 		Router=Args._Owner->Router;
+		Main=Args._Owner->Main;
 		Show=Args._Owner->GetWorld()->GetSubsystem<UTSAVTimeline>();
 		History=Args._Owner->GetGameInstance()->GetSubsystem<UTSAVCommandSubsystem>();
 		const auto* Local=Args._Owner->GetOwningLocalPlayer();
@@ -214,10 +232,10 @@ namespace TSAVSwitch
 
 		ChildSlot[SNew(SVerticalBox)
 			+SVerticalBox::Slot().AutoHeight().Padding(0,10,0,0)[Strip()]
-			+SVerticalBox::Slot().FillHeight(1)
-				[SNew(SBox).Visibility_Lambda([this]{return bOperating?EVisibility::Collapsed:EVisibility::Visible;})[Args._Routing.Widget]]
 			+SVerticalBox::Slot().FillHeight(1).Padding(0,8,0,0)
-				[SNew(SBox).Visibility_Lambda([this]{return bOperating?EVisibility::Visible:EVisibility::Collapsed;})[Monitor()]]];
+				[Monitor()]
+			+SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)
+				[Sensitivity()]];
 
 #if !UE_BUILD_SHIPPING
 		if (FApp::IsUnattended())
@@ -231,6 +249,28 @@ namespace TSAVSwitch
 			Test=FTSAVCameraKey();
 			check(Camera::Drive(Test,Pref,.1,0.,1.,-.6,.5,1.,0.));
 			check(Test.Pan==0 && Test.Tilt<0 && Test.Focal<35 && Test.Aperture>2.8 && Test.Focus>1000);
+			using Prefs=FTSAVCameraPreferences;
+			using AxisId=Prefs::EAxis;
+			check(Prefs::SliderRate(0)==Prefs::Minimum && Prefs::SliderRate(1)==Prefs::Maximum);
+			for (int32 I=1;I<=100;++I)
+			{
+				const float V=I*.01f;
+				check(Prefs::SliderRate(V)>Prefs::SliderRate(V-.01f));
+				check(FMath::IsNearlyEqual(Prefs::SliderValue(Prefs::SliderRate(V)),V,.00001f));
+			}
+			AxisId Last=AxisId::Pan;
+			verify(Camera::Drive(Test,Pref,.1,0,0,1,.3,0,0,&Last));
+			check(Last==AxisId::Zoom);
+			verify(Camera::Drive(Test,Pref,.1,0,0,0,1,0,0,&Last));
+			check(Last==AxisId::Iris);
+			verify(Camera::Drive(Test,Pref,.1,0,-1,0,0,0,0,&Last));
+			check(Last==AxisId::Tilt);
+			verify(Camera::Drive(Test,Pref,.1,0,0,0,0,1,0,&Last));
+			check(!Camera::Drive(Test,Pref,.1,0,0,0,0,0,0,&Last) && Last==AxisId::Focus);
+			for(int32 I=0;I<80;++I) Pref.Adjust(Last,-1);
+			check(Pref.Focus==Prefs::Minimum && Pref.Pan==Prefs().Pan);
+			for(int32 I=0;I<80;++I) Pref.Adjust(Last,1);
+			check(Pref.Focus==Prefs::Maximum && Pref.Iris==Prefs().Iris);
 			UE_LOG(LogTemp,Display,TEXT("TSAV_SWITCHER_PAD_PASS pan=1 tilt=1 zoom=1 iris=1 focus=1"));
 			// Simulate analog events only in the unattended demo room. The
 			// guard is local, never registered with Slate or real hardware.
@@ -297,6 +337,7 @@ namespace TSAVSwitch
 		}
 		Commit();
 		Target=Cam;
+		bRemainder=false;
 		SetAutoFocus(false);
 		InputId=Id;
 		if (CameraSelection) CameraSelection->Input=Id;
@@ -320,13 +361,6 @@ namespace TSAVSwitch
 			if (!Best || Source.InputId==Preview) {Best=Cam; Id=Source.InputId;}
 		}
 		Choose(Best,Id);
-	}
-
-	void SCameraDesk::Cue(FGuid Input)
-	{
-		// Manual Preview selection can nominate the next shot. Never move
-		// control to a different camera while the operator is driving.
-		if (!bOperating) SelectInput(Input);
 	}
 
 	void SCameraDesk::SelectInput(FGuid Input)
@@ -503,6 +537,30 @@ namespace TSAVSwitch
 				const FAnalogInputEvent Trigger(EKeys::Gamepad_RightTriggerAxis,FModifierKeysState(),Device,false,0,0,ReviewFrame==4?.7f:0.f);
 				verify(Guard->HandleAnalogInputEvent(App,Trigger));
 			}
+			if (ReviewFrame==1)
+			{
+				const auto Original=FTSAVCameraPreferences::Get();
+				UpdatePad(App,.01f);
+				check(LastAxis==FTSAVCameraPreferences::EAxis::Zoom);
+				const FAnalogInputEvent Rest(EKeys::Gamepad_LeftY,FModifierKeysState(),Device,false,0,0,0.f);
+				verify(Guard->HandleAnalogInputEvent(App,Rest));
+				const auto Bump=[this,&App,Device](const FKey& Key,bool bRepeat=false){
+					const FKeyEvent Press(Key,FModifierKeysState(),Device,bRepeat,0,0);
+					verify(Guard->HandleKeyDownEvent(App,Press));
+					UpdatePad(App,.01f);
+					verify(Guard->HandleKeyUpEvent(App,Press));
+				};
+				Bump(EKeys::Gamepad_LeftShoulder);
+				const auto Slower=FTSAVCameraPreferences::Get();
+				check(Slower.Zoom<Original.Zoom && Slower.Pan==Original.Pan && Slower.Focus==Original.Focus);
+				Bump(EKeys::Gamepad_LeftShoulder,true);
+				check(FTSAVCameraPreferences::Get().Zoom==Slower.Zoom);
+				Bump(EKeys::Gamepad_RightShoulder);
+				check(FMath::IsNearlyEqual(FTSAVCameraPreferences::Get().Zoom,Original.Zoom,.00001f));
+				Original.Save();
+				verify(Guard->HandleAnalogInputEvent(App,Gesture));
+				UE_LOG(LogTemp,Display,TEXT("TSAV_CAMERA_SENSITIVITY_PASS logarithmic=1 bumpers=1 last=1 swapped=1 limits=1"));
+			}
 			if (ReviewFrame==1 || ReviewFrame==6) StartTake();
 			if (ReviewFrame==3)
 			{
@@ -594,6 +652,7 @@ namespace TSAVSwitch
 	{
 		if (bEnable==bOperating || (bEnable && !Ready())) return;
 		bOperating=bEnable;
+		bRemainder=false;
 		SetAutoFocus(false);
 		bSuspended=false;
 		SetMonitor(bEnable);
@@ -606,6 +665,7 @@ namespace TSAVSwitch
 		}
 		else
 		{
+			FlushSpeed();
 			if (Guard && FSlateApplication::IsInitialized()) FSlateApplication::Get().UnregisterInputPreProcessor(Guard);
 			Guard.Reset();
 			EndTake(true);
@@ -618,9 +678,16 @@ namespace TSAVSwitch
 #if !UE_BUILD_SHIPPING
 		if (ReviewFrame) return bReviewFocus;
 #endif
-		if (!App.IsActive()) return false;
+		if (!App.IsActive() || (Main.IsValid() && Main->IsSettingsOpen())) return false;
 		const auto Window=App.GetActiveTopLevelRegularWindow();
-		return Window && Window->IsVisible() && !Window->IsWindowMinimized() && VisibleIn(*Window);
+		if (!Window || !Window->IsVisible() || Window->IsWindowMinimized()) return false;
+		if (VisibleIn(*Window)) return true;
+		// On two monitors the operator can switch with the mouse while the
+		// controller still belongs to the visible, detached Camera control page.
+		const auto Switch=CameraSelection ? CameraSelection->Switcher.Pin() : nullptr;
+		if (!Switch || App.FindWidgetWindow(Switch.ToSharedRef())!=Window) return false;
+		const auto OwnWindow=App.FindWidgetWindow(SharedThis(this));
+		return OwnWindow && OwnWindow!=Window && OwnWindow->IsVisible() && !OwnWindow->IsWindowMinimized() && VisibleIn(*OwnWindow);
 	}
 
 	bool SCameraDesk::VisibleIn(const SWindow& Window) const
@@ -646,6 +713,8 @@ namespace TSAVSwitch
 	{
 		if (bPause==bSuspended) return;
 		bSuspended=bPause;
+		bRemainder=false;
+		FlushSpeed();
 		Pad.Reset();
 		Guard->Clear();
 		SetMonitor(!bPause);
@@ -670,6 +739,7 @@ namespace TSAVSwitch
 		SetAutoFocus(false);
 		Pad.Reset();
 		Guard->Clear();
+		bRemainder=false;
 		if(Target->FrameStageForOperator())
 		{
 			Commit();
@@ -682,10 +752,25 @@ namespace TSAVSwitch
 		}
 	}
 
+	void SCameraDesk::FlushSpeed()
+	{
+		if (bPendingSpeed) FTSAVCameraPreferences::Get().Save();
+		bPendingSpeed=false;
+		NextSpeedStep=0;
+	}
+
+	void SCameraDesk::AdjustSpeed(int32 Direction)
+	{
+		auto Pref=FTSAVCameraPreferences::Get();
+		Pref.Adjust(LastAxis,Direction);
+		Pref.Save(false);
+		bPendingSpeed=true;
+	}
+
 	void SCameraDesk::UpdatePad(FSlateApplication& App,float Delta)
 	{
 		if (!bOperating) return;
-		// The switcher widget stops ticking while its Multiview tab is active.
+		// The desk widget stops ticking while its Multiview tab is active.
 		if (!HasInput() || !Show.IsValid())
 		{
 			Operate(false);
@@ -694,31 +779,68 @@ namespace TSAVSwitch
 		Suspend(!Focused(App) || !Ready());
 		if (bSuspended) return;
 		if (bTake && !OwnsTake()) {bTake=false; Feedback=Show->Status();}
-		if (App.AnyMenusVisible()) {Guard->Clear();return;}
+		if (App.AnyMenusVisible()) {FlushSpeed(); Guard->Clear();return;}
 		const auto& Pref=FTSAVCameraPreferences::Get();
 		Pad.PollCamera(Pref.Slot,Pref.Dead);
 		const int32 Step=Pad.Connected()?
 			int32(Pad.Pressed(EKeys::Gamepad_DPad_Up))-int32(Pad.Pressed(EKeys::Gamepad_DPad_Down)):
 			(Pref.Slot<0?Guard->CameraStep:0);
+		const int32 Bumper=Pad.Connected()?
+			int32(Pad.Pressed(EKeys::Gamepad_RightShoulder))-int32(Pad.Pressed(EKeys::Gamepad_LeftShoulder)):
+			(Pref.Slot<0?Guard->SpeedStep:0);
+		Guard->SpeedStep=0;
 		Guard->CameraStep=0;
 		if (Pad.Connected() || Pref.Slot>=0 || (FPlatformTime::Seconds()-Guard->LastEvent>1. && !App.IsGamepadAttached()))
 			Guard->Clear();
 		if (Step && !bTake) StepCamera(Step);
-		if (!Connected()) {EndTake(true);return;}
+		if (!Connected()) {FlushSpeed(); EndTake(true);return;}
 		const auto Value=[this](const FKey& Input){return Pad.Connected()?Pad.Axis(Input):Guard->Axis(Input);};
 		FTSAVCameraKey Pose;
 		Target->CaptureCameraKey(Pose);
+		// Accumulate changes smaller than one float step (e.g. a slow tilt
+		// near 90 degrees at 0.01%). Do not build up travel at a hard stop.
+		if (bRemainder)
+		{
+			Pose.Pan+=Remainder.Pan;
+			Pose.Tilt+=Remainder.Tilt;
+			Pose.Focal+=Remainder.Focal;
+			Pose.Aperture+=Remainder.Aperture;
+			Pose.Focus+=Remainder.Focus;
+		}
 		if(Pad.Pressed(EKeys::Gamepad_RightThumbstick) || Guard->bFocusPressed)SetAutoFocus(!bAutoFocus);
 		Guard->bFocusPressed=false;
 		const float LT=Value(EKeys::Gamepad_LeftTriggerAxis),RT=Value(EKeys::Gamepad_RightTriggerAxis);
 		if(bAutoFocus && (LT>.07f || RT>.07f))SetAutoFocus(false);
 		const bool bChanged=Camera::Drive(Pose,Pref,FMath::Clamp(double(Delta),0.,.1),
 			Value(EKeys::Gamepad_RightX),Value(EKeys::Gamepad_RightY),
-			Value(EKeys::Gamepad_LeftX),Value(EKeys::Gamepad_LeftY),LT,RT);
+			Value(EKeys::Gamepad_LeftX),Value(EKeys::Gamepad_LeftY),LT,RT,&LastAxis);
+		const double Now=FPlatformTime::Seconds();
+		const int32 Held=int32(Pad.Down(EKeys::Gamepad_RightShoulder))-int32(Pad.Down(EKeys::Gamepad_LeftShoulder));
+		if (Bumper)
+		{
+			AdjustSpeed(Bumper);
+			NextSpeedStep=Now+.4;
+		}
+		else if (!Held) FlushSpeed();
+		else if (NextSpeedStep>0 && Now>=NextSpeedStep)
+		{
+			AdjustSpeed(Held);
+			NextSpeedStep=Now+.09;
+		}
+		bRemainder=bChanged;
 		if(bChanged)
 		{
 			if(!bTake && Before.IsEmpty())Before=Target->CaptureTSAVState();
 			Target->ApplyCameraKey(Pose);
+			auto Residual=[](double Wanted,double Actual){
+				const double D=Wanted-Actual;
+				return FMath::Abs(D)<=FMath::Max(1.e-7,FMath::Abs(Actual)*1.e-7)?D:0.;
+			};
+			Remainder.Pan=Residual(Pose.Pan,Target->PanDegrees);
+			Remainder.Tilt=Residual(Pose.Tilt,Target->TiltDegrees);
+			Remainder.Focal=Residual(Pose.Focal,Target->FocalLengthMm);
+			Remainder.Aperture=Residual(Pose.Aperture,Target->Aperture);
+			Remainder.Focus=bAutoFocus?0.:Residual(Pose.Focus,Target->FocusDistanceCm);
 		}
 		if(!bAutoFocus)return;
 		float Distance=0;
@@ -727,7 +849,7 @@ namespace TSAVSwitch
 		{
 			if(!bTake && Before.IsEmpty())Before=Target->CaptureTSAVState();
 			Target->CaptureCameraKey(Pose);
-			Pose.Focus=FMath::FInterpTo(Pose.Focus,double(FocusTarget),double(Delta),12.*Pref.Focus);
+			Pose.Focus=FMath::FInterpTo(Pose.Focus,double(FocusTarget),double(Delta),12.);
 			Target->ApplyCameraKey(Pose);
 		}
 	}
@@ -816,13 +938,62 @@ namespace TSAVSwitch
 			.BorderBackgroundColor(TSAVDialog::Panel).Padding(FMargin(7,5))[Bar];
 	}
 
+	FText SCameraDesk::SensitivityLabel() const
+	{
+		using Prefs=FTSAVCameraPreferences;
+		return FText::FromString(FString::Printf(TEXT("LB / RB    %s   %s"),Prefs::Name(LastAxis),*Prefs::Percent(Prefs::Get().Rate(LastAxis))));
+	}
+
+	TSharedRef<SWidget> SCameraDesk::Sensitivity()
+	{
+		using Prefs=FTSAVCameraPreferences;
+		auto Row=SNew(SHorizontalBox);
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4,0,16,0)
+			[SNew(STextBlock).Font(Camera::Typeface()).ColorAndOpacity(TSAVDialog::Label)
+				.Text(FText::FromString(TEXT("SENSITIVITY\nLB   Slower     RB   Faster")))];
+		for(int32 Index=0;Index<int32(Prefs::EAxis::Count);++Index)
+		{
+			const auto Axis=Prefs::EAxis(Index);
+			Row->AddSlot().FillWidth(1.f).Padding(3,0)
+			[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor_Lambda([this,Axis]{return Axis==LastAxis?Camera::Teal:TSAVDialog::Surface;})
+				.Padding(FMargin(12,7))
+				[SNew(SVerticalBox)
+					+SVerticalBox::Slot().AutoHeight()
+					[SNew(SHorizontalBox)
+						+SHorizontalBox::Slot().FillWidth(1)
+							[SNew(STextBlock).Font(Camera::Typeface()).ColorAndOpacity(TSAVDialog::Label)
+								.Text(FText::FromString(Prefs::Name(Axis)))]
+						+SHorizontalBox::Slot().AutoWidth()
+							[SNew(STextBlock).Font(Camera::Typeface()).ColorAndOpacity(Camera::Green)
+								.Text_Lambda([Axis]{return FText::FromString(Prefs::Percent(Prefs::Get().Rate(Axis)));})]]
+					+SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)
+					[SNew(SSlider).IsFocusable(false).SliderHandleColor(Camera::Green).StepSize(.001f)
+						.ToolTipText(FText::FromString(TEXT("Drag to adjust speed. Use LB and RB to trim the last control you moved.")))
+						.Value_Lambda([Axis]{return Prefs::SliderValue(Prefs::Get().Rate(Axis));})
+						.OnValueChanged_Lambda([this,Axis](float V){
+							LastAxis=Axis;
+							auto P=Prefs::Get();
+							P.SetRate(Axis,Prefs::SliderRate(V));
+							P.Save(false);
+						})
+						.OnMouseCaptureEnd_Lambda([]{Prefs::Get().Save();})]]];
+		}
+		return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(TSAVDialog::Panel).Padding(9)[Row];
+	}
+
 	TSharedRef<SWidget> SCameraDesk::Monitor()
 	{
+		const auto HasFeed=[this]{
+			return Target.IsValid() && Target->GetSceneCaptureComponent() && Target->GetSceneCaptureComponent()->bCaptureEveryFrame;
+		};
 		auto Info=SNew(SVerticalBox);
 		Info->AddSlot().AutoHeight().Padding(0,0,0,9)
 		[SNew(STextBlock).Font(Camera::Typeface(12)).ColorAndOpacity_Lambda([this]{
 				return bTake?FLinearColor(1.f,.33f,.3f):Camera::Green;})
 			.Text_Lambda([this]{
+				if (!bOperating) return FText::FromString(Ready()?TEXT("Choose Control camera to start"):TEXT("Camera control unavailable"));
 				if (bSuspended) return FText::FromString(TEXT("CONTROL PAUSED"));
 				if (Pad.Connected() && !Pad.Centered()) return FText::FromString(TEXT("Center sticks to enable"));
 				if (bTake) return FText::FromString(TEXT("RECORDING   /   Keep move to save this take"));
@@ -855,7 +1026,7 @@ namespace TSAVSwitch
 				.Text_Lambda([this]{return FText::FromString(!bAutoFocus?TEXT("R3   Autofocus"):FocusTarget>0?TEXT("R3   AF on"):TEXT("R3   AF hold"));})]];
 		Tools->AddSlot().AutoWidth().Padding(0,0,12,0)
 		[SNew(SButton).ButtonStyle(TSAVDialog::ButtonStyle()).ButtonColorAndOpacity(TSAVDialog::Surface)
-			.ContentPadding(FMargin(10,6)).IsEnabled_Lambda([this]{return !bTake && !bSuspended && Ready();})
+			.ContentPadding(FMargin(10,6)).IsEnabled_Lambda([this]{return bOperating && !bTake && !bSuspended && Ready();})
 			.ToolTipText(FText::FromString(TEXT("Aim at the main stage and restore a wide shot. This also affects a camera on Program.")))
 			.OnClicked_Lambda([this]{FrameStage();return FReply::Handled();})
 			[SNew(STextBlock).Font(Camera::Typeface()).ColorAndOpacity(TSAVDialog::Label).Text(FText::FromString(TEXT("Frame stage")))]];
@@ -871,7 +1042,7 @@ namespace TSAVSwitch
 					Pref.Slot=Slot;
 					Pref.Save();
 					Pad.Reset();
-					Guard->Clear();
+					if (Guard) Guard->Clear();
 					Feedback.Reset();
 					return FReply::Handled();
 				})[SNew(STextBlock).Font(Camera::Typeface()).ColorAndOpacity(TSAVDialog::Label)
@@ -881,6 +1052,7 @@ namespace TSAVSwitch
 		Info->AddSlot().AutoHeight().Padding(0,8,0,0)
 		[SNew(STextBlock).Font(Camera::Typeface()).ColorAndOpacity(TSAVDialog::Muted).AutoWrapText(true)
 			.Text_Lambda([this]{
+				if (!bOperating && !Ready()) return FText::FromString(TEXT("Choose an unlocked camera, pause playback and leave Blocking or timecode chase."));
 				if (bSuspended) return FText::FromString(Ready()?TEXT("Return to this window to resume camera control."):
 					TEXT("Pause playback, leave Blocking and unlock the camera to resume."));
 				if (!Feedback.IsEmpty()) return FText::FromString(Feedback);
@@ -890,9 +1062,18 @@ namespace TSAVSwitch
 		return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 			.BorderBackgroundColor(TSAVDialog::Panel).Padding(9)
 			[SNew(SHorizontalBox)
-				+SHorizontalBox::Slot().FillWidth(.42f)
-					[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
-						[SNew(Camera::SIsolatedFeed).Source_Lambda([this]{return Target;}).Paused_Lambda([this]{return bSuspended;})]]
-				+SHorizontalBox::Slot().FillWidth(.58f).Padding(14,0,0,0).VAlign(VAlign_Center)[Info]];
+				+SHorizontalBox::Slot().FillWidth(1.f)
+					[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::Black)
+						[SNew(SOverlay)
+							+SOverlay::Slot()
+							[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+								.Visibility_Lambda([HasFeed]{return HasFeed()?EVisibility::Visible:EVisibility::Hidden;})
+								[SNew(Camera::SIsolatedFeed).Source_Lambda([this]{return Target;}).Paused(false)]]
+							+SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+							[SNew(STextBlock).Font(Camera::Typeface(13)).ColorAndOpacity(TSAVDialog::Muted)
+								.Visibility_Lambda([HasFeed]{return HasFeed()?EVisibility::Collapsed:EVisibility::Visible;})
+								.Text(FText::FromString(TEXT("Private monitor idle")))]]]
+				+SHorizontalBox::Slot().AutoWidth().Padding(16,0,0,0).VAlign(VAlign_Center)
+					[SNew(SBox).WidthOverride(440)[Info]]];
 	}
 }

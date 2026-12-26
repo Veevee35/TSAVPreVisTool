@@ -48,18 +48,31 @@ function verify(ctx,d,req,reply){
      info.panels!==d.panelGrid.length||info.tilePixels!==d.tilePixels||info.circuits!==Math.ceil(info.panels/req.size)||
      (req.mode==='multi'&&info.loomSize!==req.loomSize)||reply.runs.some(r=>r.ledWall!==d.id))
     throw Error('The wall or Power settings changed. Refresh the room and preview again.');
+  // The cable generator sends a permutation of active panel indices for a
+  // custom data patch. Leave panelGrid in physical order for TRUE1 circuits.
+  const {order}=info;
+  if(order!==undefined){
+    const seen=Array.isArray(order)&&order.length===info.panels&&new Set(order);
+    if(!seen||seen.size!==info.panels||!d.panelGrid.every((_,i)=>seen.has(i)))
+      throw Error('Invalid panel order. Include every active cabinet exactly once.');
+  }
+  const labels=Array.from(d.panelGrid,xy=>{
+    if(!Array.isArray(xy)||xy.length!==2||!whole(xy[0]+1)||!whole(xy[1]+1))
+      throw Error('The cabinet map has changed. Refresh the room.');
+    return 'R'+(xy[1]+1)+' C'+(xy[0]+1);
+  });
+  if(new Set(labels).size!==info.panels)throw Error('The cabinet map contains duplicate positions. Refresh the room.');
   const ids=new Set(), totals=new Map();
   let count=0;
-  const cabinet=index=>{
-    const xy=d.panelGrid[index];
-    return xy?'R'+(xy[1]+1)+' C'+(xy[0]+1):'';
-  };
+  const cabinet=index=>labels[order===undefined?index:order[index]];
   if(!whole(info.capacity)||info.capacity>(req.limit||p.limit)||!whole(info.ports)||list(info.loads).length!==info.ports)
     throw Error('The processor returned an invalid output capacity.');
   for(const line of info.loads){
+    if(!line||!whole(line.pixels)||!whole(line.unit)||!whole(line.port))
+      throw Error('The processor returned an invalid port load.');
     const id=line.unit+'/'+line.port, panels=line.pixels/info.tilePixels;
     const total=(totals.get(line.unit)||0)+line.pixels;
-    if(!whole(line.unit)||!whole(line.port)||line.port>p.ports||ids.has(id)||!whole(panels)||
+    if(line.port>p.ports||ids.has(id)||!whole(panels)||count+panels>info.panels||
        line.pixels>info.capacity||total>p.total)throw Error('Check the load on processor '+id+'.');
     if(cabinet(count)!==line.first||cabinet(count+panels-1)!==line.last)
       throw Error('Panel order changed. Refresh the room and preview again.');
@@ -183,7 +196,7 @@ function open(ctx,apply){
           <th class="numeric">Pixels</th><th class="numeric">Load</th>
         </tr></thead><tbody>${rows}</tbody></table>
       </div>
-      <small>Each chain follows the wall’s panel order. The last panel keeps an unused output.</small>`;
+      <small>${info.order?'Data follows the custom port wiring. Power follows the original panel order.':'Each chain follows the wall’s panel order.'} The last panel keeps an unused output.</small>`;
   }
   function select(){
     reset();d=walls.find(w=>w.id===field('wall').value);

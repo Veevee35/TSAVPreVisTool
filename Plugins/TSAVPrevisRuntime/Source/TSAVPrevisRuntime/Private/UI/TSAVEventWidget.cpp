@@ -4,6 +4,8 @@
 #include "UI/TSAVCalculation.h"
 #include "Video/TSAVConfidenceMonitor.h"
 #include "UI/TSAVLEDWallConfiguratorWidget.h"
+#include "UI/TSAVPixelMap.h"
+#include "UI/TSAVPanelConnections.h"
 #include "Containers/Ticker.h"
 #include "TSAVDialogStyle.h"
 #include "TSAVDragReview.h"
@@ -1164,6 +1166,12 @@ namespace TSAVWelcome
 			{
 				auto* Doc=Owner->GetGameInstance()->GetSubsystem<UTSAVProjectSubsystem>();
 				bEditing=Doc && FTSAVEventBuilder::Read(Owner->GetWorld(),Options,bInferred);
+				if (!bEditing)
+				{
+					Options.Video.LeftMap.bMapped=Options.Video.RightMap.bMapped=true;
+					Options.Backdrop.bUseCanvasMapping=true;
+					Options.Backdrop.CanvasResolution=FIntPoint(1920,1080);
+				}
 				if (bEditing)
 				{
 					Session=Doc->PlanSession;
@@ -1916,6 +1924,51 @@ namespace TSAVWelcome
 					+SVerticalBox::Slot().AutoHeight().Padding(0,6,10,0)[SNew(STextBlock).Font(Font(10)).AutoWrapText(true).ColorAndOpacity(Turquoise)
 						.Text_Lambda([this]{return FText::FromString(Plan ? Plan->Hint(EPin::Confidence) : FString());})]];
 		}
+		void EditSide(bool bLeft,bool bPorts)
+		{
+			if (!Owner.IsValid()) return;
+			Refresh();
+			const auto& V=Options.Video;
+			const auto& Map=bLeft?V.LeftMap:V.RightMap;
+			const int32 Cols=Options.bAdvanced?V.Columns:16, Rows=Options.bAdvanced?V.Rows:9;
+			const int32 W=Options.bAdvanced?V.PixelsX:80, H=Options.bAdvanced?V.PixelsY:80;
+			if (Cols<1 || Cols>64 || Rows<1 || Rows>64 || W<1 || W>32768 || H<1 || H>32768)
+			{ Feedback(TEXT("Set the cabinet grid and panel resolution before mapping."),true);return; }
+			auto Spec=Map.Draft(Cols,Rows,W,H);
+			if (!Options.bAdvanced && Map.Grid==FIntPoint::ZeroValue) Spec.CanvasResolution=FIntPoint(1280,720);
+			TWeakPtr<SEventSetup> Weak=SharedThis(this);
+			auto Apply=[Weak,bLeft](const FTSAVBackdropSpec& Result)
+			{
+				if (auto Setup=Weak.Pin())
+				{
+					auto& Video=Setup->Options.Video;
+					(bLeft?Video.LeftMap:Video.RightMap).Read(Result);
+					Setup->Refresh();
+				}
+			};
+			if (bPorts) FTSAVPanelConnections::Open(Owner->GetWorld(),Spec,Apply);
+			else FTSAVPixelMap::Open(Owner->GetWorld(),Spec,Apply);
+		}
+		TSharedRef<SWidget> PatchRow(bool bLeft)
+		{
+			return SNew(SHorizontalBox).Visibility_Lambda([this,bLeft]{
+				const auto& V=Options.Video;
+				return !Options.bVideo || V.bProjection || V.Placement==(bLeft?ETSAVWallPlacement::HouseRight:ETSAVWallPlacement::HouseLeft)
+					? EVisibility::Collapsed:EVisibility::Visible;})
+				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0,0,4,7)
+					[SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Turquoise).AutoWrapText(true)
+						.Text_Lambda([this,bLeft]{
+							const auto& V=Options.Video;
+							const auto& Map=bLeft?V.LeftMap:V.RightMap;
+							const FString Side=bLeft?TEXT("Left LED"):TEXT("Right LED");
+							if (!Map.bMapped) return FText::FromString(Side+TEXT("   /   Fit input"));
+							const auto Size=Map.Grid!=FIntPoint::ZeroValue?Map.Canvas:!Options.bAdvanced?FIntPoint(1280,720):
+								FIntPoint(FMath::Max(1920,V.Columns*V.PixelsX),FMath::Max(1080,V.Rows*V.PixelsY));
+							return FText::FromString(FString::Printf(TEXT("%s   /   %d x %d   +%d, %d"),*Side,Size.X,Size.Y,Map.Position.X,Map.Position.Y));
+						})]
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,7,7)[Action(TEXT("Pixel map"),[this,bLeft]{EditSide(bLeft,false);})]
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,9,7)[Action(TEXT("Port wiring"),[this,bLeft]{EditSide(bLeft,true);})];
+		}
 		TSharedRef<SWidget> VideoPage()
 		{
 			auto& Wall=Options.Video;
@@ -1935,6 +1988,8 @@ namespace TSAVWelcome
 					.Visibility_Lambda([this]{return Options.bAdvanced?EVisibility::Collapsed:EVisibility::Visible;})
 					.Text(FText::FromString(TEXT("Set up to 12 feeds in Camera map & risers. Each additional PTZ head uses one feed. Choose Advanced start for cabinet specs, support and power.")))]
 				+SVerticalBox::Slot().AutoHeight()[ProjectionControls()]
+				+SVerticalBox::Slot().AutoHeight()[PatchRow(true)]
+				+SVerticalBox::Slot().AutoHeight()[PatchRow(false)]
 				+SVerticalBox::Slot().AutoHeight().Padding(0,8,9,0)[SNew(SBox)
 					.Visibility_Lambda([this]{return !Options.bAdvanced && Options.bVideo && !Options.Video.bProjection ? EVisibility::Visible : EVisibility::Collapsed;})
 					[FTSAVF34Panel::TrussColor(Wall.bBlackFlownTruss,[this]{Refresh();})]]
@@ -2228,6 +2283,12 @@ namespace TSAVWelcome
 				BaseShape.PanelHeightCm=B.PanelHeightCm;
 				static_cast<FTSAVLEDShape&>(B)=BaseShape;
 				B.Resize(BackdropColumns,BackdropRows);
+				if (B.bUseCanvasMapping && B.CabinetPixelOffsets.IsEmpty() && B.CanvasPosition==FIntPoint::ZeroValue
+					&& B.PanelResolutionX>0 && B.PanelResolutionX<=32768 && B.PanelResolutionY>0 && B.PanelResolutionY<=32768)
+				{
+					B.CanvasResolution.X=FMath::Max(B.CanvasResolution.X,B.Resolution().X);
+					B.CanvasResolution.Y=FMath::Max(B.CanvasResolution.Y,B.Resolution().Y);
+				}
 				if(CurveMode==1 || CurveMode==2)
 				{
 					if(FMath::Abs(BendAngle)>90 || !FMath::IsNearlyEqual(BendAngle,FMath::GridSnap(BendAngle,.5f),.0001f))

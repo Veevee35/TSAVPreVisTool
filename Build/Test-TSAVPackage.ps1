@@ -88,6 +88,8 @@ function Invoke-TsavPackageTest {
             'Timeline' {'Timeline.png'}
             'Settings' {'Settings.png'}
             'CameraControl' {'Switcher.png'}
+            'PortMap' {'Switcher.png'}
+            'PixelMap' {'Switcher.png'}
             'CameraLectern' {'Switcher.png'}
             'Multiview' {'Multiview.png'}
             'GoboThrow' {'GoboThrow.png'}
@@ -133,7 +135,7 @@ function Invoke-TsavPackageTest {
 if ($Suite -in 'All','Phase2') {
     Invoke-TsavPackageTest 'Phase2' @('CODEX_TSAV_PHASE2_COMMAND_PERSISTENCE_SUCCESS', 'CODEX_TSAV_VIDEO_SWITCHER_CAMERA_VISCA_SUCCESS',
         'CODEX_TSAV_LED_RUNTIME_CONFIGURATOR_VIDEO_SUCCESS', 'CODEX_TSAV_LED_FULLSCREEN_CONFIGURATOR_SUCCESS',
-        'CODEX_TSAV_PROJECT_RECOVERY_SUCCESS', 'TSAV_LED_DRAFT_WORKFLOW_SUCCESS', 'TSAV_LED_POWER_SUPPORT_SUCCESS', 'TSAV_LED_RIG_PASS','TSAV_GLOBAL_UNITS_PASS', 'TSAV_PACK_PICKER_PASS', 'TSAV_WORKSPACE_PASS','TSAV_ARITHMETIC_PASS','TSAV_WINDOW_BAR_PASS','TSAV_SIDEBAR_PASS','TSAV_CUSTOM_PICKER_PASS','TSAV_CABLE_VIEW_PASS','TSAV_BACKDROP_EDITOR_PASS','TSAV_LED_PANEL_EDIT_PASS') @('-ExecCmds=tsav.ValidatePhase2AndQuit')
+        'CODEX_TSAV_PROJECT_RECOVERY_SUCCESS', 'TSAV_PIXEL_MAP_PASS', 'TSAV_LED_DRAFT_WORKFLOW_SUCCESS', 'TSAV_LED_POWER_SUPPORT_SUCCESS', 'TSAV_LED_RIG_PASS','TSAV_GLOBAL_UNITS_PASS', 'TSAV_PACK_PICKER_PASS', 'TSAV_WORKSPACE_PASS','TSAV_ARITHMETIC_PASS','TSAV_WINDOW_BAR_PASS','TSAV_SIDEBAR_PASS','TSAV_CUSTOM_PICKER_PASS','TSAV_CABLE_VIEW_PASS','TSAV_BACKDROP_EDITOR_PASS','TSAV_LED_PANEL_EDIT_PASS') @('-ExecCmds=tsav.ValidatePhase2AndQuit')
 }
 if ($Suite -in 'All','Production') {
     Invoke-TsavPackageTest 'Drape' @('TSAV_DRAPE_PASS') @('-ExecCmds=tsav.ValidateDrapeAndQuit')
@@ -177,7 +179,7 @@ if ($Suite -in 'All','Events') {
     Invoke-TsavPackageTest 'CabinetGeometry' @('Test Completed. Result={Success} Name={CabinetGeometry}') @('"-ExecCmds=Automation RunTests TSAV.LED.CabinetGeometry;Quit"','"-TestExit=Automation Test Queue Empty"')
     Invoke-TsavPackageTest 'Events' @('TSAV_LAYOUTS_PASS tests=120 formats=12 maxGuests=20000', 'TSAV_EVENTS_PASS presets=4 tests=5','TSAV_EDIT_SHOW_PASS','TSAV_ADVANCED_PASS','TSAV_EVENT_OPTIONS_PASS','TSAV_STAGE_CONTENTS_PASS','TSAV_CAMERA_RISERS_PASS','TSAV_CAMERA_SUPPORTS_PASS','TSAV_CAMERA_RISER_EDIT_PASS','TSAV_CONFIDENCE_PASS','TSAV_SEATING_BLOCKS_PASS','TSAV_FOH_TABLES_PASS','TSAV_UPLIGHTS_PASS','TSAV_UPLIGHT_MOVE_PASS','TSAV_UPLIGHT_AIM_PASS','TSAV_UPLIGHT_UNIFORM_PASS','TSAV_PROJECTION_SIDES_PASS','TSAV_FOH_STAIRS_PASS','TSAV_DRAPE_WASH_PASS','TSAV_BACKDROP_PASS','TSAV_BACKDROP_RIG_SUCCESS','TSAV_BACKDROP_ANCHOR_PASS','TSAV_DECK_BACKDROP_PASS','png=1 jpeg=1') @('-ExecCmds=tsav.ValidateEventsAndQuit')
     if ($Render) {
-        Invoke-TsavPackageTest 'ProgramFeed' @('TSAV_NDI_PROGRAM_OFFLINE_PASS','TSAV_CONFIDENCE_PASS','TSAV_EVENTS_PASS') @('-ExecCmds=tsav.ValidateEventsAndQuit') -UseGPU
+        Invoke-TsavPackageTest 'ProgramFeed' @('TSAV_NDI_PROGRAM_OFFLINE_PASS','TSAV_EXTERNAL_INPUTS_PASS','TSAV_SPOUT_OFFLINE_PASS','TSAV_NDI_RECEIVE_SUPPORT','TSAV_CONFIDENCE_PASS','TSAV_EVENTS_PASS') @('-ExecCmds=tsav.ValidateEventsAndQuit') -UseGPU
         Invoke-TsavPackageTest 'VideoMotion' @('TSAV_SAMPLE_READY Conference','TSAV_MOTION_PASS') @('-TSAVSample=Conference','-TSAVVideoMotionQA') -UseGPU
         Invoke-TsavPackageTest 'SharpVideo' @('TSAV_SAMPLE_READY Conference','TSAV_MOTION_PASS') @('-TSAVSample=Conference','-TSAVVideoMotionQA','-TSAVSharpVideoQA') -UseGPU
         Invoke-TsavPackageTest 'EditShow' @('TSAV_SAMPLE_READY Conference','TSAV_WINDOW_CLOSE_PASS editor=1 unsaved=1') @('-TSAVSample=Conference','-TSAVScreens','-TSAVTitleQA') -UseGPU
@@ -192,7 +194,9 @@ if ($Suite -in 'All','Events') {
         Invoke-TsavPackageTest 'ProjectionSides' @('TSAV_WORKSPACE_SCREEN') @('-TSAVWelcome','-TSAVScreens','-TSAVAdvancedPanel=Video','-TSAVProjectionSides') -UseGPU
         Invoke-TsavPackageTest 'ConfidenceMap' @('TSAV_WORKSPACE_SCREEN','TSAV_CONFIDENCE_MAP_PASS') @('-TSAVWelcome','-TSAVScreens','-TSAVAdvancedPanel=Video','-TSAVConfidenceMapQA') -UseGPU
         Invoke-TsavPackageTest 'ConfidenceView' @('TSAV_SAMPLE_READY Concert','TSAV_WORKSPACE_SCREEN') @('-TSAVSample=Concert','-TSAVScreens','-TSAVConfidenceView','-TSAVSwitchView') -UseGPU
-        Invoke-TsavPackageTest 'CameraControl' @('TSAV_SAMPLE_READY Concert','TSAV_SWITCHER_PAD_PASS','TSAV_CAMERA_MONITOR_PASS','TSAV_CAMERA_FALLBACK_PASS','TSAV_CAMERA_RESUME_PASS','TSAV_AUTOFOCUS_PASS','TSAV_WORKSPACE_SCREEN') @('-TSAVSample=Concert','-TSAVScreens','-TSAVConfidenceView','-TSAVSwitchView','-TSAVCameraControlQA') -UseGPU
+        Invoke-TsavPackageTest 'CameraControl' @('TSAV_SAMPLE_READY Concert','TSAV_SWITCHER_PAD_PASS','TSAV_CAMERA_SENSITIVITY_PASS','TSAV_CAMERA_MONITOR_PASS','TSAV_CAMERA_FALLBACK_PASS','TSAV_CAMERA_RESUME_PASS','TSAV_AUTOFOCUS_PASS','TSAV_WORKSPACE_SCREEN') @('-TSAVSample=Concert','-TSAVScreens','-TSAVConfidenceView','-TSAVSwitchView','-TSAVCameraControlQA') -UseGPU
+        Invoke-TsavPackageTest 'PortMap' @('TSAV_PORT_PATCH_PASS','TSAV_WORKSPACE_SCREEN') @('-TSAVSample=Conference','-TSAVScreens','-TSAVSwitchView','-TSAVPortQA') -UseGPU
+        Invoke-TsavPackageTest 'PixelMap' @('TSAV_PORT_PATCH_PASS','TSAV_WORKSPACE_SCREEN') @('-TSAVSample=Conference','-TSAVScreens','-TSAVSwitchView','-TSAVPixelsQA') -UseGPU
         Invoke-TsavPackageTest 'CameraLectern' @('TSAV_SAMPLE_READY Conference','TSAV_CAMERA_MONITOR_PASS','TSAV_CAMERA_LECTERN_PASS','TSAV_WORKSPACE_SCREEN') @('-TSAVSample=Conference','-TSAVScreens','-TSAVSwitchView','-TSAVCameraControlQA','-TSAVLecternQA') -UseGPU
         Invoke-TsavPackageTest 'Multiview' @('TSAV_SAMPLE_READY Concert','TSAV_MULTIVIEW_ORDER_PASS','TSAV_MULTIVIEW_SELECTION_PASS','TSAV_MULTIVIEW_CONTROL_PASS','TSAV_WORKSPACE_SCREEN') @('-TSAVSample=Concert','-TSAVScreens','-TSAVMultiviewQA') -UseGPU
         Invoke-TsavPackageTest 'CameraMap' @('TSAV_WORKSPACE_SCREEN','TSAV_CAMERA_MAP_PASS') @('-TSAVWelcome','-TSAVScreens','-TSAVAdvancedPanel=Video','-TSAVUplights=24','-TSAVCameraMapQA') -UseGPU

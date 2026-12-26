@@ -8,7 +8,7 @@
     "steps": [
       {
         "title": "Install the Windows app",
-        "body": "At the bottom of the page, download the **Windows 5.9.19 MSI** and **SHA-256** file. If you see **Windows releases**, check for both assets under **v5.9.19**. Compare the checksum, save your show and close the app. Run the MSI under the same Windows account, choose **Upgrade** and launch the planner from Start. Setup checks that the app is closed and replaces the program files in one pass."
+        "body": "At the bottom of the page, download the **Windows 5.9.20 MSI** and **SHA-256** file. If you see **Windows releases**, check for both assets under **v5.9.20**. Compare the checksum, save your show and close the app. Run the MSI under the same Windows account, choose **Upgrade** and launch the planner from Start. Setup checks that the app is closed and replaces the program files in one pass."
       },
       {
         "title": "Give the show a name",
@@ -68,7 +68,7 @@
       },
       {
         "title": "Tune the view",
-        "body": "In **Graphics**, set quality, frame limit, VSync and render scale. Try a lower scale if movement feels slow. In **3D viewer**, choose field of view, flight speed and mouse controls. Use **Blocking** to tune walking speed, camera speed and mouse or right-stick sensitivity separately. In **Camera control**, select a controller, adjust the stick dead zone, set switcher camera speeds, swap the left-stick axes, invert tilt or reverse focus direction."
+        "body": "In **Graphics**, set quality, frame limit, VSync and render scale. Try a lower scale if movement feels slow. In **3D viewer**, choose field of view, flight speed and mouse controls. Use **Blocking** to tune walking speed, camera speed and mouse or right-stick sensitivity separately. In **Camera control**, select a controller, adjust the stick dead zone, adjust each of the five camera sensitivities from 0.01% to 300%, swap the left-stick axes, invert tilt or reverse focus direction."
       },
       {
         "title": "Customize the shortcuts",

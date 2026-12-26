@@ -53,6 +53,22 @@ struct TSAVPREVISRUNTIME_API FTSAVEventAudio
 	float EffectiveTiltDeg() const;
 };
 
+// Side screens share structural settings but sample independent parts of the input.
+// Keep only their patch, so a map edit cannot change rigging or cabinet geometry.
+USTRUCT()
+struct TSAVPREVISRUNTIME_API FTSAVSideMap
+{
+	GENERATED_BODY()
+	UPROPERTY() bool bMapped=false;
+	UPROPERTY() FIntPoint Grid=FIntPoint::ZeroValue;
+	UPROPERTY() FIntPoint Canvas=FIntPoint(1920,1080);
+	UPROPERTY() FIntPoint Position=FIntPoint::ZeroValue;
+	UPROPERTY() TArray<FIntPoint> Pixels;
+	UPROPERTY() TArray<FIntPoint> Links;
+	void Read(const FTSAVBackdropSpec& Spec);
+	FTSAVBackdropSpec Draft(int32 Columns,int32 Rows,int32 Width,int32 Height) const;
+};
+
 USTRUCT()
 struct TSAVPREVISRUNTIME_API FTSAVEventVideo
 {
@@ -63,6 +79,8 @@ struct TSAVPREVISRUNTIME_API FTSAVEventVideo
 	UPROPERTY() bool bProjection = false;
 	UPROPERTY() float ProjectionBottomCm = 152.4f;
 	UPROPERTY() FTSAVProjectionSpec Projection;
+	UPROPERTY() FTSAVSideMap LeftMap;
+	UPROPERTY() FTSAVSideMap RightMap;
 	FTSAVEventVideo()
 	{
 		Projection.Height=Projection.Width*9.f/16.f;

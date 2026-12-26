@@ -23,6 +23,10 @@
         "body": "Select **LED walls**. Under **One LED cabinet**, enter the physical size and pixel count of one cabinet. Set **Columns** and **Rows** for each wall and enable **Show seams** to inspect the grid."
       },
       {
+        "title": "Share one input across the pair",
+        "body": "Choose **Pixel map** for the first wall and match the raster to the source. For two 8 x 5 walls of 128 x 128 cabinets on a UHD feed, select all and set the first wall to X 0, Y 0. Choose **Apply pixel map**. Open the second wall and set X 1024, Y 0. Each wall now reads a different region of the same feed. Use **Port wiring** to assign each wall's signal order."
+      },
+      {
         "title": "Choose the support",
         "body": "In **Wall support**, compare **Fantek crank-up towers + truss** with **Flown truss**. Set **Bottom above floor** and **Truss color** for either option. **Ground support preview** starts at floor level and omits the support frame and ballast."
       },
@@ -80,7 +84,11 @@
       },
       {
         "title": "Check the pixel map",
-        "body": "For a full-frame graphic, leave processor mapping off. For a shared output, enable **Map part of the processor canvas** and enter the canvas size and top-left **Screen X** and **Screen Y** in pixels. Review **Cabinet signal linking**, then choose **USE BACKDROP**."
+        "body": "Choose **Edit pixel map**. Set **Input raster** to your source resolution. Select a cabinet and drag it or enter X and Y from the top left. Ctrl toggles individual cabinets and Shift selects a rectangle. Turn off **Snap by cabinet** for finer moves. Overlap repeats the same input pixels. Use **Wall from the audience** to pick hidden cabinets. Move red cabinets inside the raster and choose **Apply pixel map**. To scale a single image across the wall, use **Stretch full input**."
+      },
+      {
+        "title": "Draw your signal path",
+        "body": "Open **Port wiring**. Select an output and click or drag through cabinets in cable order. Read the port number and position on each cabinet. Right-drag returns cabinets to automatic routing. Row and column presets replace all paths. Check the pixel load, then choose **Apply wiring** and **USE BACKDROP**. For existing runs, regenerate the routes in Cable paths."
       },
       {
         "title": "Explore flown support",
@@ -93,6 +101,14 @@
     ],
     "check": "A 12 × 6 wall of 128 × 128 pixel cabinets gives a 1536 × 768 canvas. With all 72 panels active, try a 600,000-pixel port limit on a processor that supports it. Each of two ports should feed 36 panels, or 589,824 pixels. Blank two panels and confirm the signal chain skips those positions.",
     "gallery": [
+      {
+        "image": "PixelMap.png",
+        "caption": "The blue selection reads a 192 x 192 region at X 1536 and Y 60 on a 1080p input."
+      },
+      {
+        "image": "PortMap.png",
+        "caption": "Port 1 feeds 16 cabinets in two rows. Gray cabinets are still assigned automatically."
+      },
       {
         "image": "Backdrop.png",
         "caption": "The startup preview shows the cabinet grid and the wall footprint alongside the stage."
@@ -180,27 +196,31 @@
       },
       {
         "title": "Line up a camera move",
-        "body": "For a rehearsal, disarm any outputs you do not want to trigger. Pause **Timeline**, turn off timecode chase and click the ruler to set the start. Leave Blocking. In the switcher, choose an unlocked camera and click **Control camera**. The private monitor follows that camera without rerouting Preview or Program. Check **ON AIR** before adjusting the live shot."
+        "body": "For a rehearsal, disarm any outputs you do not want to trigger. Pause **Timeline**, turn off timecode chase and click the ruler to set the start. Leave Blocking. Open **Video > Camera control** or click **Camera control** in the switcher. Drag its tab to a second monitor to operate a camera while you switch inputs with the mouse. Select an unlocked camera and click **Control camera**. The private monitor follows that camera without rerouting Preview or Program. Check **ON AIR** before adjusting the live shot."
       },
       {
         "title": "Change cameras without cutting",
-        "body": "With **Control camera** active, click an available feed in that switcher's **Multiview**, even on a second monitor. The **CTRL** badge marks the camera you can move. In either page, press **D-pad Up** for the next camera or **D-pad Down** for the previous one. The order follows the tiles, skips locked or unavailable cameras and wraps at both ends. Watch **CTRL** move while **PGM** and **PVW** stay put."
+        "body": "With **Control camera** active, click an available feed in that switcher's **Multiview**, even on a second monitor. The **CTRL** badge marks the camera you can move. In Camera control or Multiview, press **D-pad Up** for the next camera or **D-pad Down** for the previous one. The order follows the tiles, skips locked or unavailable cameras and wraps at both ends. Watch **CTRL** move while **PGM** and **PVW** stay put."
       },
       {
         "title": "Frame the starting shot",
         "body": "Connect your controller. Pan and tilt with the right stick. Push the left stick up to zoom in, down to zoom out, left to open the iris or right to close it. LT focuses nearer and RT farther. Click the right stick (R3) to toggle continuous autofocus on the center of the shot. Either trigger returns to manual focus. The timeline records the resulting focus distances. Use Frame stage to recover a wide shot. Choose Auto or a specific XInput number and center both sticks after connecting. **Settings > Camera control** lets you tune the five speeds, swap the left-stick axes, invert tilt or reverse focus."
       },
       {
+        "title": "Trim one control at a time",
+        "body": "Pan with the right stick and release it. Tap **LB** to slow pan or **RB** to speed it up. Four taps halve or double the sensitivity. Hold a bumper on an XInput controller for a larger change. Move the zoom next and watch the highlight change. The Multiview header also shows the selected speed. Drag any of the five sliders from 0.01% to 300%. The logarithmic scale gives you smaller steps at the slow end."
+      },
+      {
         "title": "Check motion on the room screens",
-        "body": "In a private rehearsal, control **CAM 1** on Program. Pan past a bright edge like the lectern and watch the LED wall. **Balanced** is the default. For fast moves, choose **Settings > Graphics > Screen motion > Sharp video** and **Apply & close**. This uses only the current frame across the 3D view. If thin lines shimmer, switch back to **Balanced**. If the shot stays soft when you stop, check focus in the switcher."
+        "body": "In a private rehearsal, confirm **CAM 1** is on Program. Select **CAM 1** on the Camera control page. Pan past a bright edge like the lectern and watch the LED wall. **Balanced** is the default. For fast moves, choose **Settings > Graphics > Screen motion > Sharp video** and **Apply & close**. This uses only the current frame across the 3D view. If thin lines shimmer, switch back to **Balanced**. If the shot stays soft when you stop, check focus on the Camera control page."
       },
       {
         "title": "Record and review",
-        "body": "Click **Record move** to run the timeline, including armed cues. The take stays on one camera. Choose **Keep move** to save it or **Cancel** to restore the starting shot before selecting another camera. Leaving both the switcher and its Multiview keeps the take and pauses control. Choose **End control**, open **Timeline > Characters + cameras**, select the camera and choose **Play from start**. Save the event. These virtual moves send no VISCA commands."
+        "body": "Click **Record move** to run the timeline, including armed cues. The take stays on one camera. Choose **Keep move** to save it or **Cancel** to restore the starting shot before selecting another camera. You can also keep a move from Multiview. Leaving both Camera control and Multiview keeps your take and pauses control. Choose **End control**, open **Timeline > Characters + cameras**, select the camera and choose **Play from start**. Save the event. These virtual moves send no VISCA commands."
       },
       {
         "title": "Hold the center graphic",
-        "body": "The backdrop starts on **AUX 1** with the built-in **Stage background**. For a custom logo choose **Load still...**, pick a PNG or JPEG and select **AUX 1** beside the new input. Confirm **AUX 1** beside **Stage LED backdrop** as well."
+        "body": "Return to **Video switcher**. The backdrop starts on **AUX 1** with the built-in **Stage background**. For a custom logo choose **Load still...**, pick a PNG or JPEG and select **AUX 1** beside the new input. Confirm **AUX 1** beside **Stage LED backdrop** as well."
       },
       {
         "title": "Take the close-up",
@@ -212,7 +232,7 @@
       },
       {
         "title": "Bring in a remote source",
-        "body": "Use **Refresh inputs** to discover available sources. For a manual input enter a name and a stream URL or NDI sender name, choose **Add input** and check it on **PVW** before taking it live."
+        "body": "Open **External sources** and search the NDI and Spout lists. Choose **+ Add** next to a sender, then check the picture on **PVW** before taking it live. Discovery leaves the input list and buses alone. To remove a sender, route every bus using it to another feed and choose **Remove**. For a manual input, enter a name and a stream URL or NDI sender name and choose **Add input**."
       },
       {
         "title": "Send Program over NDI",
@@ -235,7 +255,7 @@
       },
       {
         "image": "CameraControl.png",
-        "caption": "Control camera shows the selected feed, lens values and controller layout. Use the time display to check the playhead before recording."
+        "caption": "The Camera control page shows the selected feed, lens values and sensitivity sliders. Use the time display to check the playhead before recording."
       },
       {
         "image": "ConfidenceView.png",

@@ -90,7 +90,14 @@ struct TSAVLEDTOOLS_API FTSAVLEDShape
 	UPROPERTY() TArray<ETSAVLEDPanelEdgeStyle> PanelEdgeStyles;
 	UPROPERTY() TMap<int32, ETSAVLEDPanelEdgeStyle> StylesBeforeBlank;
 	UPROPERTY() TArray<FTSAVLEDPanelBend> PanelBends;
+	/** Physical row-major grid. Source top-left relative to CanvasPosition, or empty for a regular grid. */
+	UPROPERTY() TArray<FIntPoint> CabinetPixelOffsets;
+	/** Port and sequence, both one-based. A zero pair follows automatic routing. */
+	UPROPERTY() TArray<FIntPoint> CabinetDataLinks;
 	UPROPERTY() bool bAudienceOrder = false;
+
+	static bool PixelMapFits(int32 Columns, int32 Rows, FIntPoint Pixels, FIntPoint Canvas, FIntPoint Origin,
+		const TArray<FIntPoint>& Offsets, const TArray<ETSAVLEDPanelEdgeStyle>& Styles);
 
 	/** Local yaw/pitch offsets and actual half sweeps, with bEnabled indicating a custom override. */
 	FTSAVLEDPanelBend GetEffectiveBend(int32 Column, int32 Row) const;
@@ -265,6 +272,10 @@ public:
 	/** Row-major overrides. An absent or disabled entry follows the wall's shared hinge grid. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Event Production Planner|LED|Shape")
 	TArray<FTSAVLEDPanelBend> PanelBends;
+
+	UPROPERTY() TArray<FIntPoint> CabinetPixelOffsets;
+	UPROPERTY() TArray<FIntPoint> CabinetDataLinks;
+	virtual bool IsCanvasMappingValid() const override;
 
 	/** Circle radius used by rounded corner-to-corner panel edges, stored to ten decimal places. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Event Production Planner|LED|Shape", meta = (ClampMin = "0.5", UIMin = "0.5", UIMax = "20.0", Units = "m"))

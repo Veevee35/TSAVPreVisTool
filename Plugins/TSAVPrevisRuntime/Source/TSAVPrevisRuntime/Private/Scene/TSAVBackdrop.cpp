@@ -65,13 +65,26 @@ void FTSAVBackdropSpec::Resize(int32 InColumns,int32 InRows)
 	{
 		if (Cells.IsEmpty()) return;
 		auto Original=MoveTemp(Cells);
-		Cells.SetNum(InColumns*InRows);
+		Cells.SetNumZeroed(InColumns*InRows);
 		for(int Y=0;Y<FMath::Min(InRows,Rows);++Y)
 			for(int X=0;X<FMath::Min(InColumns,Columns);++X)
 				if(Original.IsValidIndex(Y*Columns+X)) Cells[Y*InColumns+X]=Original[Y*Columns+X];
 	};
 	Remap(PanelEdgeStyles);
 	Remap(PanelBends);
+	Remap(CabinetDataLinks);
+	Remap(CabinetPixelOffsets);
+	if (!CabinetPixelOffsets.IsEmpty())
+		for (int32 Y=0; Y<InRows; ++Y)
+			for (int32 X=0; X<InColumns; ++X)
+				if (X>=Columns || Y>=Rows)
+				{
+					// Keep existing samples fixed. New columns on a mirrored wall
+					// occupy the extension instead of duplicating the old left edge.
+					const int32 Start=Y<Rows?Columns:0;
+					const int32 SourceX=bAudienceOrder?X:Start+InColumns-1-X;
+					CabinetPixelOffsets[Y*InColumns+X]=FIntPoint(SourceX*PanelResolutionX,Y*PanelResolutionY);
+				}
 	if (!StylesBeforeBlank.IsEmpty())
 	{
 		auto Previous=MoveTemp(StylesBeforeBlank);
@@ -127,9 +140,9 @@ bool FTSAVBackdropSpec::Validate(FString& Reason) const
 		return Fail(TEXT("Check cabinet dimensions, border, depth, gap and corner radius."));
 	if (PanelResolutionX<1 || PanelResolutionX>8192 || PanelResolutionY<1 || PanelResolutionY>8192)
 		return Fail(TEXT("Use 1 to 8,192 pixels on each cabinet axis."));
-	if (bUseCanvasMapping && (CanvasPosition.X<0 || CanvasPosition.Y<0 ||
-		int64(CanvasPosition.X)+Resolution().X>CanvasResolution.X || int64(CanvasPosition.Y)+Resolution().Y>CanvasResolution.Y))
-		return Fail(TEXT("Open the full editor and fit the canvas to this grid, or turn off canvas mapping."));
+	if (bUseCanvasMapping && !PixelMapFits(Columns,Rows,FIntPoint(PanelResolutionX,PanelResolutionY),
+		CanvasResolution,CanvasPosition,CabinetPixelOffsets,PanelEdgeStyles))
+		return Fail(TEXT("Open the pixel map and move active cabinets inside the input canvas."));
 	if ((bFlown && bUseFantekTowers) || !Valid(BottomCm,0,2000) || !Valid(SetbackCm,0,5000))
 		return Fail(TEXT("Choose one support. Use a positive deck clearance and setback or enter zero."));
 	if (Output!=TEXT("Aux 1") && Output!=TEXT("Aux 2") && Output!=TEXT("Program") && Output!=TEXT("Preview"))

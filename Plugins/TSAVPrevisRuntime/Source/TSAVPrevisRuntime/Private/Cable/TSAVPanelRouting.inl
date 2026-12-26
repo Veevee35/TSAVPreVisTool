@@ -13,13 +13,25 @@ FString PanelRoutes(ATSAVLEDWall* Wall,const TSAVNovaStar::FProcessor& P,
     int32 Limit=PortLimit(P,Fiber);
     if(UserLimit>0)Limit=FMath::Min(Limit,UserLimit);
     const int32 CardSize=P.PortsPerCard>0?P.PortsPerCard:P.Ports;
-    const int64 CardLimit=P.PixelsPerCard>0?P.PixelsPerCard:P.TotalPixels;
     const int32 Bundle=Optical?UsablePorts(P,*Fiber):Multi?FMath::Clamp(LoomSize,1,48):P.Ports;
     if(Bundle<1 || CardSize<1 || Limit<1 || P.TotalPixels<1)return TEXT("This configuration has no usable outputs.");
     const auto Size=Wall->GetEffectivePanelResolution();
     const int64 Pixels=int64(Size.X)*Size.Y;
-    if(Pixels<1 || Pixels>Limit || Pixels>CardLimit || Pixels>P.TotalPixels)
-        return TEXT("One panel exceeds the output budget. Choose a higher-capacity port or change the cabinet map.");
+    // Resolve and validate the complete patch before writing a single cable.
+    // Disabled cabinets do not occur in PanelLinks and consume no capacity.
+    TArray<FIntPoint> Requests;
+    Requests.Reserve(Wall->PanelLinks.Num());
+    bool Custom=false;
+    for(const auto& Tile:Wall->PanelLinks)
+    {
+        const int32 Cell=Tile.GridPosition.Y*Wall->Columns+Tile.GridPosition.X;
+        const auto Pin=Wall->CabinetDataLinks.IsValidIndex(Cell)?Wall->CabinetDataLinks[Cell]:FIntPoint::ZeroValue;
+        Custom|=Pin!=FIntPoint::ZeroValue;
+        Requests.Add(Pin);
+    }
+    TArray<TSAVCabinetPatch::FStep> Steps;
+    const auto Error=TSAVCabinetPatch::Plan(P,Limit,Pixels,Requests,Steps);
+    if(!Error.IsEmpty())return Error;
     CircuitSize=FMath::Clamp(CircuitSize,1,4096);
     TGuardValue<FString> Guard(WallId,Key(Wall));
     TGuardValue<FString> Area(Department,TEXT("Video"));
@@ -38,31 +50,27 @@ FString PanelRoutes(ATSAVLEDWall* Wall,const TSAVNovaStar::FProcessor& P,
     Link(TEXT("soc"),Supply,Patch,Feed(Supply),TEXT("Video feed"),TEXT("Wall distribution"));
     if(!Multi && !Optical)Link(TEXT("cat6"),Desk,Patch,Feed(Desk),TEXT("Video network"),TEXT("Processor LAN"));
 
-    int32 Unit=0,Port=0,Card=0,Bundles=0,Feeds=0,Chains=0;
-    int64 UnitLoad=0,CardLoad=0,PortLoad=0;
+    int32 Units=0,Bundles=0,Feeds=0,Chains=0;
+    int64 PortLoad=0;
     FSocketPoint LastData=Patch,LastPower=Patch;
-    Values Loads;
+    Values Loads,Order;
     Obj Load,BundleWire;
-    int32 UsedInBundle=0;
     const FString Model=P.Model;
     const bool Native=Optical && NativeFiber(P,*Fiber);
-    for(int32 I=0;I<Wall->PanelLinks.Num();++I)
+    for(int32 I=0;I<Steps.Num();++I)
     {
-        const auto& Tile=Wall->PanelLinks[I];
-        auto Cabinet=Patch;
-        const FString Label=FString::Printf(TEXT("R%d C%d"),Tile.GridPosition.Y+1,Tile.GridPosition.X+1);
-        Cabinet.Name=Name+TEXT(" ")+Label;
-        Cabinet.P=Wall->GetActorTransform().TransformPosition(Tile.RearSocket);
-        Cabinet.Local=Heading(Wall).UnrotateVector(Cabinet.P-Origin(Wall));
-        const bool NextCard=CardLoad+Pixels>CardLimit;
-        const bool Head=!Unit || PortLoad+Pixels>Limit || NextCard || UnitLoad+Pixels>P.TotalPixels;
+        const auto& Step=Steps[I];
+        if(Custom)Order.Add(MakeShared<FJsonValueNumber>(Step.Index));
+        const int32 Unit=1+(Step.Port-1)/P.Ports;
+        const int32 Port=1+(Step.Port-1)%P.Ports;
+        const bool Head=!I || Steps[I-1].Port!=Step.Port;
         if(Head)
         {
-            ++Port;
-            if(NextCard)Port=FMath::Max(Port,Card*CardSize+1);
-            if(!Unit || Port>P.Ports || UnitLoad+Pixels>P.TotalPixels)
+            const int32 Prior=I?Steps[I-1].Port-1:-1;
+            const bool NewUnit=!I || Prior/P.Ports!=Unit-1;
+            if(NewUnit)
             {
-                ++Unit;Port=1;Card=0;UnitLoad=0;
+                ++Units;
                 if(Router)
                 {
                     const auto Switch=FSocketPoint::At(Router);
@@ -72,12 +80,15 @@ FString PanelRoutes(ATSAVLEDWall* Wall,const TSAVNovaStar::FProcessor& P,
                     else Link(TEXT("sdi3b"),Switch,Patch,Feed(Switch),Wall->VideoBusName.ToString(),In);
                 }
             }
-            const int32 NewCard=1+(Port-1)/CardSize;
-            const bool Changed=NewCard!=Card;
-            if(Changed){Card=NewCard;CardLoad=0;}
-            if((Multi||Optical) && (Changed || ((Port-1)%CardSize)%Bundle==0))
+            // Groups begin at physical card/trunk boundaries. A sparse patch
+            // may enter a trunk at lane 7 and never use its first six lanes.
+            const int32 Lane=(Port-1)%CardSize;
+            const int32 PriorPort=Prior%P.Ports;
+            if((Multi||Optical) && (NewUnit || PriorPort/CardSize!=(Port-1)/CardSize ||
+                (PriorPort%CardSize)/Bundle!=Lane/Bundle))
             {
                 ++Bundles;
+                BundleWire.Reset();
                 const FString Tag=FString::Printf(TEXT("%s %d / %s %d"),P.Model,Unit,Optical?Fiber->Model:TEXT("Multi-Cat"),Bundles);
                 const int32 Start=Runs.Num();
                 Link(Optical?TEXT("opt"):TEXT("loom"),Desk,Patch,Feed(Desk),Name+TEXT(" ")+Tag,Tag+TEXT(" return"));
@@ -86,24 +97,37 @@ FString PanelRoutes(ATSAVLEDWall* Wall,const TSAVNovaStar::FProcessor& P,
                     auto TrunkRun=AsObj(Runs.Last());
                     TrunkRun->SetStringField(TEXT("name"),Name+TEXT(" | FOH to backstage | ")+Tag);
                     auto Wire=AsObj(List(TrunkRun,TEXT("cables"))[0]);
-                    BundleWire=Wire;UsedInBundle=0;
+                    BundleWire=Wire;
                     Wire->SetStringField(TEXT("media"),Optical?FString(Fiber->Model)+TEXT(" optical"):FString::Printf(TEXT("%d-way Cat trunk"),Bundle));
                 }
             }
-            if(Optical && BundleWire)BundleWire->SetNumberField(TEXT("qty"),FiberLinks(*Fiber,++UsedInBundle));
+            if(Optical && BundleWire)BundleWire->SetNumberField(TEXT("qty"),FiberLinks(*Fiber,1+Lane%Bundle));
             PortLoad=0; ++Feeds;
             Load=MakeShared<FJsonObject>();
             Load->SetNumberField(TEXT("unit"),Unit);Load->SetNumberField(TEXT("port"),Port);
-            Load->SetStringField(TEXT("first"),Label);Loads.Add(Wrap(Load));
+            Loads.Add(Wrap(Load));
         }
-        UnitLoad+=Pixels;CardLoad+=Pixels;PortLoad+=Pixels;
-        Load->SetNumberField(TEXT("pixels"),double(PortLoad));Load->SetStringField(TEXT("last"),Label);
+        PortLoad+=Pixels;
         const bool Circuit=I%CircuitSize==0;
         if(Circuit)++Chains;
         const FString DataName=FString::Printf(TEXT("%s %d / port %d"),P.Model,Unit,Port);
         const FString PowerName=FString::Printf(TEXT("Circuit %d"),Chains);
         auto Connect=[&](bool Power,bool Start,FSocketPoint& Prev,const FString& ChainName)
         {
+            // Only Ethernet follows the operator's drawing. Power retains the
+            // wall's original traversal, including its circuit-break locations.
+            const auto& Tile=Wall->PanelLinks[Power?I:Step.Index];
+            auto Cabinet=Patch;
+            const FString Label=FString::Printf(TEXT("R%d C%d"),Tile.GridPosition.Y+1,Tile.GridPosition.X+1);
+            Cabinet.Name=Name+TEXT(" ")+Label;
+            Cabinet.P=Wall->GetActorTransform().TransformPosition(Tile.RearSocket);
+            Cabinet.Local=Heading(Wall).UnrotateVector(Cabinet.P-Origin(Wall));
+            if(!Power)
+            {
+                if(Start)Load->SetStringField(TEXT("first"),Label);
+                Load->SetNumberField(TEXT("pixels"),double(PortLoad));
+                Load->SetStringField(TEXT("last"),Label);
+            }
             const auto& Source=Start?Patch:Prev;
             const FString Type=Power?TEXT("Power"):TEXT("Data");
             const FString Pin=Power?TEXT("TRUE1"):P.PortGbps==5?TEXT("Cat6A S/FTP"):TEXT("etherCON");
@@ -124,9 +148,8 @@ FString PanelRoutes(ATSAVLEDWall* Wall,const TSAVNovaStar::FProcessor& P,
                 if(!Power)Run->SetNumberField(TEXT("pixels"),double(PortLoad));
             }
             // Preserve spare thru sockets for the end cabinets. No phantom cable.
-            const bool End=Power?((I+1)%CircuitSize==0):
-                (PortLoad+Pixels>Limit || CardLoad+Pixels>CardLimit || UnitLoad+Pixels>P.TotalPixels);
-            if(End || I+1==Wall->PanelLinks.Num())
+            const bool End=I+1==Steps.Num() || (Power ? (I+1)%CircuitSize==0 : Steps[I+1].Port!=Step.Port);
+            if(End)
             {
                 Endpoint(Cabinet,MakeShared<FJsonObject>(),Label+TEXT(" ")+Type+TEXT(" out"),Pin,true);
                 AsObj(Ports.Last())->SetBoolField(TEXT("spare"),true);
@@ -140,7 +163,8 @@ FString PanelRoutes(ATSAVLEDWall* Wall,const TSAVNovaStar::FProcessor& P,
     Info->SetStringField(TEXT("model"),Model);
     Info->SetStringField(TEXT("mode"),Mode);
     Info->SetStringField(TEXT("extender"),Optical?Fiber->Model:TEXT(""));
-    Info->SetNumberField(TEXT("units"),Unit);
+    Info->SetNumberField(TEXT("units"),Units);
+    if(Custom)Info->SetArrayField(TEXT("order"),Order);
     Info->SetNumberField(TEXT("ports"),Feeds);
     Info->SetNumberField(TEXT("capacity"),Limit);
     Info->SetNumberField(TEXT("circuits"),Chains);
